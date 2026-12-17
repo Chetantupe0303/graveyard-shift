@@ -41,9 +41,16 @@ jobs:
   sonar:
     name: SonarQube quality gate
     needs: checks
+    # A skipped dependent job may satisfy branch protection. Always report a verdict.
+    if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      - name: Reject missing or unsuccessful foundation checks
+        if: needs.checks.result != 'success'
+        run: |
+          echo '::error::Foundation checks did not succeed. Refusing to run or pass the Sonar gate.'
+          exit 1
       - name: Block untrusted forks rather than report a skipped gate as passing
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
         run: |

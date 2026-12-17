@@ -72,6 +72,6 @@ node --env-file=.env scripts/check-sonar.mjs
 $LASTEXITCODE
 ```
 
-6. After an approved publication, open **Actions → CI**. Check both **Foundation checks** and **SonarQube quality gate**, then match the revision with the analysis in SonarQube Cloud. Missing configuration, fork PRs and unavailable analysis must not be counted as passing. Require both checks and review on `main` in **Settings → Rules → Rulesets** once GitHub has seen them. Do not give future repair credentials bypass rights.
+6. After an approved publication, open **Actions → CI**. Check both **Foundation checks** and **SonarQube quality gate**, then match the revision with the analysis in SonarQube Cloud. Missing configuration, fork PRs and unavailable analysis must not be counted as passing. Require both checks on `main` under **Settings → Branches** (classic protection) or **Settings → Rules → Rulesets**. Require an up-to-date PR, not a second human approval for this solo repository. Never grant repair credentials bypass rights. The required Sonar job must explicitly fail if foundation checks did not succeed; [GitHub may otherwise skip a dependent job](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks).
 
 The [GitHub Actions guide](https://docs.sonarsource.com/sonarqube-cloud/analyzing-source-code/ci-based-analysis/github-actions-for-sonarcloud) describes the scanner. Plan limits may prevent pre-merge results. See [Phase 0 constraints](docs/IMPLEMENTATION_PLAN.md); a green main scan is not a candidate gate.

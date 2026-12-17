@@ -8,7 +8,7 @@ Source: [WeMakeDevs Night Shift rules, judging and FAQ](https://www.wemakedevs.o
 - [ ] Public GitHub repository started during the event, with reproducible setup and usage. Local `origin` is `Chetantupe0303/graveyard-shift`; public visibility, creation time and published commits need separate evidence.
 - [ ] Tirion is the primary development tool. This foundation was prepared in Tirion; retain sanitized session evidence, actual diffs and commit links. Disclose any additional coding tools in the README.
 - [ ] Working team on real Future AGI Omega, not just package imports. Show role handoffs, persistent progress and actual Tirion repairs.
-- [ ] Public SonarQube Cloud project link and passing **main** gate on real code. Capture analysis identity and revision. Workflow configuration is not a pass.
+- [x] [Public SonarQube Cloud project](https://sonarcloud.io/dashboard?id=Chetantupe0303_graveyard-shift&branch=main) and passing **main** gate observed for the [initial foundation revision](evidence/README.md). Recheck on the full product before submission; this result covers only the foundation.
 - [ ] At least six consecutive unattended hours within the event. Target 7–8 hours. Keep UTC timestamps in `runs/`, including idle periods, failures and retries. Answering a prompt interrupts the window. No synthetic delays.
 - [ ] Separate live pull-the-plug demonstration during active work. Show the same run resuming, without repeating completed work or duplicating commits or PRs. Preserve reproduction steps for judges.
 - [ ] Video ≤3 minutes: Tirion building, Omega working, real checks, interruption and resume, outcome. Verify links as a signed-out viewer.
@@ -24,4 +24,4 @@ Source: [WeMakeDevs Night Shift rules, judging and FAQ](https://www.wemakedevs.o
 | 20 | Would a team leave it running? | Authorized repository, bounded repairs, rejection cases, idempotent PRs and honest morning report |
 | 10 | Demo | Clear, reproducible video with live recovery |
 
-NightGuard adds stricter requirements: Tirion for **every** autonomous repair, independent verification before publishing a PR, no auto-merge by default and explicit reconciliation of side effects. A passing main gate alone does not authorize delivery. Store reviewed references per [evidence policy](evidence/README.md).
+NightGuard adds stricter requirements: Tirion for **every** autonomous repair, independent local verification before publishing an approved draft PR and candidate-specific checks before merge eligibility, no auto-merge by default and explicit reconciliation of side effects. A passing main gate alone does not authorize delivery. Store reviewed references per [evidence policy](evidence/README.md).
