@@ -39,11 +39,19 @@ Local observations (17 December 2026):
 - **Remote build and main gate passed:** [CI #1](https://github.com/Chetantupe0303/graveyard-shift/actions/runs/50086598423) succeeded on rerun; the [SonarQube main dashboard](https://sonarcloud.io/dashboard?id=Chetantupe0303_graveyard-shift&branch=main) linked to revision `63de3722b53b6357f20545a5d6c394d6d24b78d2` with gate Passed. See [evidence](evidence/README.md) for the initial failure, remediation and warning.
 - **Enforcement pending:** GitHub showed only `SonarQube quality gate` required. Require `Foundation checks` as well or deploy the fail-closed dependency guard via a reviewed PR. A main result does not establish candidate analysis support. The owner requires pull requests but not a second human approval; independent automated verification remains mandatory.
 
-## First real integration milestone — Phase 2, not started
+## First real integration milestone — Phase 2, accepted 18 December 2026
+
+[Candidate-specific acceptance](evidence/phase-2-s7773.md) combines automated PR verification with owner-verified task context. The CE API evidence path remains unverified. [Phase 3 local implementation and tests](PHASE_3.md) and the [subsequent live demo run](evidence/phase-3-live.md) were separately authorized. Phase 3 orchestration accepted 18 December 2026. [Phase 4 local implementation and isolated testing](PHASE_4.md) were subsequently authorized. [Live Phase 4 recovery accepted 18 December 2026](evidence/phase-4-live.md) for recovery and reconciliation only. Draft #3 remains ineligible for merge; automatic CE task verification was not demonstrated.
+
+Original acceptance criteria:
 
 After approval and passing prerequisites: authorize one JS/TS repository and identify its default branch and base SHA. Read one real low-risk finding through a validated Sonar adapter. Have Omega supervise a bounded Tirion invocation in a dedicated worktree. Review the diff independently; reject protected paths, weakened tests, oversized changes or failed checks. Only after local verification and explicit publication approval, create or reconcile **one** draft PR targeting `main`. Verify both GitHub jobs, Sonar task, PR identity, current head SHA and gate. Re-read the head after waiting; invalidate evidence on any change. Confirm issue resolution where supported. Never auto-merge. Negative acceptance: failed local verification means no publication; missing, stale, skipped or failed remote evidence leaves the draft blocked. Retain a sanitized trace and links.
 
-## Later phases — plan only
+## Later phases — milestones and remaining plan
+
+[Phase 5 accepted for scheduling, budgets and security policy](evidence/phase-5.md), 18 December 2026. The [monitor](PHASE_5.md) plans by default; an independently preauthorized single-plan repair stops before publication. No live grant or qualifying shift was performed. Phase 9 remains the genuine runtime gate.
+
+[Phase 6 local reporting and observability](PHASE_6.md) met the local exit criteria. The [Phase 7 React/Vite console](PHASE_7.md) passed local acceptance on 19 December 2026 (323/323 tests, 99.00% workspace line coverage, managed Chrome desktop/tablet/mobile checks). It adds no unattended hours, live repair authorization, deployment or publication. [Phase 8 local testing and fixes](PHASE_8.md) were subsequently authorized. Local checks passed (329/329 plus Playwright and two disposable Compose rehearsals); current product CI/Sonar and live/remote acceptance remain outstanding. Phase 9 is not authorized.
 
 | Phase | Scope and exit evidence |
 | --- | --- |

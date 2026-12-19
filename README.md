@@ -2,16 +2,17 @@
 
 > You sleep. Your technical debt doesn't survive the night.
 
-NightGuard aims to turn low-risk SonarQube findings in an authorized JS/TS repository into independently verified pull requests. The planned team is a scout, risk analyst, Tirion repair worker, independent verifier and delivery reporter, coordinated by Omega.
+NightGuard coordinates Scout, Risk, Tirion, Verifier and Delivery through Future AGI Omega. The local scheduler plans by default. A separately preauthorized repair can stop at local verification; it cannot publish or merge. Controlled draft demonstrations are historical evidence, not autonomous runtime.
 
-**Current scope: Phases 0–1 only.** This repository builds a shared configuration library, checks the installed Omega packages and defines CI. It does not yet monitor repositories, repair code, run agents, open PRs or recover from crashes. There is no service to start. The foundation was developed using Tirion. See [implementation plan](docs/IMPLEMENTATION_PLAN.md), [event checklist](docs/HACKATHON_COMPLIANCE.md) and [security policy](SECURITY.md).
+**Local dashboard and verification:** [Phase 7 console](docs/PHASE_7.md) · [Phase 8 local tests and remaining gates](docs/PHASE_8.md). No unattended qualification or current candidate verification is claimed. The foundation was developed using Tirion. See [implementation plan](docs/IMPLEMENTATION_PLAN.md), [event checklist](docs/HACKATHON_COMPLIANCE.md) and [security policy](SECURITY.md).
 
 ## Run locally in Windows PowerShell
 
-1. Open PowerShell in the checkout. On the original development machine:
+1. Open PowerShell in the feature checkout containing `apps/dashboard` and `scripts/phase6.mjs`. On the original development machine:
 
 ```powershell
-Set-Location "$HOME\Nightshift\nightguard-ai"
+Set-Location "$HOME\Nightshift\nightguard-ai\.worktrees\phase-2"
+$env:Path="$env:APPDATA\npm;$env:Path"
 node --version
 git --version
 pnpm.cmd --version
@@ -25,7 +26,7 @@ pnpm.cmd install --frozen-lockfile --ignore-scripts
 pnpm.cmd check
 ```
 
-`check` runs strict type checking, ESLint, Vitest with V8 coverage (unit + integration), then the production TypeScript build. Output: `coverage/lcov.info`, `packages/shared/dist/index.js` and declarations. Individual commands:
+`check` runs strict type checking, ESLint, Vitest with V8 coverage (unit + integration), then the production TypeScript and Vite builds. Output: `coverage/lcov.info`, `apps/dashboard/dist`, `packages/shared/dist/index.js` and declarations. Individual commands:
 
 ```powershell
 pnpm.cmd typecheck
@@ -36,7 +37,9 @@ pnpm.cmd test:coverage
 pnpm.cmd build
 ```
 
-The integration test imports real packages and checks their runtime API compatibility, not agent behavior. If installing fails with a symlink `EPERM` inside a sandbox, retry the install in your own regular PowerShell terminal. Do not disable system security or delete your lockfile.
+After building, run `pnpm.cmd test:e2e` with installed Chrome and port 4316 free for the isolated Playwright rehearsal. It uses a temporary ledger and synthetic inputs, never operator data. The normal tests include actual Omega workflows and hard-kill recovery with controlled external boundaries. To view the dashboard yourself, use the [private stdin launch procedure](docs/PHASE_7.md#start-locally), not a public Vite server. The [scheduler runbook](docs/PHASE_5.md) describes separate authorization requirements.
+
+If installing fails with a symlink `EPERM` inside a sandbox, retry the install in your own regular PowerShell terminal. Do not disable system security or delete your lockfile.
 
 ## Optional Phase 0 CLI diagnostics
 
