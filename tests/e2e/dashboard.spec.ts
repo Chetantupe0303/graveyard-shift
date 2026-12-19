@@ -90,6 +90,7 @@ async function exercise(page: Page, read: string, home: string) {
   const input = page.getByLabel('Local read key');
   await input.waitFor();
   await audit(page);
+  expect(await button('Enter command center').getAttribute('type')).toBe('submit');
   await input.fill(read);
   await input.press('Enter');
   await page.getByText('No instrumented shifts', { exact: false }).waitFor();
@@ -154,7 +155,13 @@ async function exercise(page: Page, read: string, home: string) {
     expect(JSON.parse(json)).toEqual(morning(snapshot(id, 'simulated')));
     await page.setViewportSize({ width: 360, height: 800 });
     await audit(page);
-    await button('Navigation').click();
+    const navigation = button('Navigation');
+    await navigation.press('Enter');
+    await button('Crash recovery').focus();
+    await page.keyboard.press('Escape');
+    expect(await navigation.getAttribute('aria-expanded')).toBe('false');
+    expect(await navigation.evaluate(node => node === document.activeElement)).toBe(true);
+    await navigation.click();
     await button('Crash recovery').click();
     await page.getByText(/1 planned resumes/).waitFor();
     await audit(page);

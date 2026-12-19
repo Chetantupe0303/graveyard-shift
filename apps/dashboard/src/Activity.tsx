@@ -33,10 +33,10 @@ export function Flow({ history, data, expanded = false }: { history: Archive | u
       </svg>
       <div className="hub" aria-hidden="true"><strong>Ω</strong><small>OMEGA</small></div>
       {(Object.keys(roles) as Role[]).map(role => {
-        const [title, Symbol] = roles[role];
+        const [title, RoleIcon] = roles[role];
         const latest = records.findLast(h => h.role === role);
         return <button key={role} onClick={() => select(role)} aria-pressed={selected === role}>
-          <span className="node"><Symbol size={23}/></span><span>{title}<small>{latest?.time ?? 'No steps'}</small></span>
+          <span className="node"><RoleIcon size={23}/></span><span>{title}<small>{latest?.time ?? 'No steps'}</small></span>
           <span className="node-state">{latest?.stage ? human(latest.stage) : 'Not observed'}</span>
         </button>;
       })}

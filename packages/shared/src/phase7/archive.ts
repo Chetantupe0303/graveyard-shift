@@ -28,15 +28,35 @@ function candidate(text: string) {
     gate: field(text, /gate `?(OK)`?(?:, issue| and issue)/), resolution: field(text, /`(FIXED)`/),
   };
 }
+export function parseHandoffs(text: string) {
+  const handoffs = [];
+  for (const line of text.split(/[\r\n\u2028\u2029]/)) {
+    const header = /^\| (\d\d:\d\d:\d\d) \| (\w+): (\w+)/.exec(line);
+    if (!header) continue;
+    const process = /\| `([\da-f-]+)`/.exec(line)?.[1];
+    if (process) handoffs.push({ time: header[1]!, role: header[2]!.toLowerCase(), stage: header[3]!, process });
+  }
+  return handoffs;
+}
+
+export function parseDemoTests(text: string) {
+  // Anchor at the slash so a long numerator is scanned only once, never retried at each digit.
+  for (const match of text.matchAll(/\/\d+(?= demo tests)/g)) {
+    let start = match.index;
+    while (start > 0 && /\d/.test(text[start - 1]!)) start--;
+    if (start < match.index) return text.slice(start, match.index + match[0].length);
+  }
+  throw new Error('missing receipt field');
+}
+
 export function archive() {
   const orchestration = receipt('phase-3-live.md', '584696a1448bdb365c3943ff353d2ff2c1219699179d79e86edfa6f3f20c0150');
   const recovery = receipt('phase-4-live.md', '2806db581d4631ee812ab4e06d7b7cd84f1ce3ed6f10eff64a85a9a9af44d8d5');
-  const handoffs = Array.from(orchestration.matchAll(/^\| (\d\d:\d\d:\d\d) \| (\w+): (\w+).*?\| `([\da-f-]+)`/gm),
-    ([, time, role, stage, process]) => ({ time: time!, role: role!.toLowerCase(), stage: stage!, process: process! }));
+  const handoffs = parseHandoffs(orchestration);
   const checkpoints = Array.from(recovery.matchAll(/`workflow_checkpoint_([\da-f-]+)`/g), match => match[1]!);
   return { repository: `${demo.owner}/${demo.repo}`, base: demo.base, rule: demo.rule, source, changes: reviewedChanges,
     handoffs, checkpoints, workflow: field(recovery, /Omega `workflow_run_([\da-f-]+)`/),
     digest: field(orchestration, /requires `([\da-f]{64})` for this combined change/),
-    tests: field(orchestration, /(\d+\/\d+) demo tests/),
+    tests: parseDemoTests(orchestration),
     team: candidate(orchestration), recovery: candidate(recovery) };
 }

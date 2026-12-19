@@ -45,7 +45,7 @@ export function App() {
       void load(key);
     }}>
       <label><LockKeyhole/> Local read key<input type="password" required minLength={43} maxLength={128} pattern="[A-Za-z0-9_\-]{43,128}" autoComplete="off" spellCheck={false} disabled={busy}/></label>
-      <button className="primary" disabled={busy}>{busy ? 'Connecting…' : 'Enter command center'}<ArrowRight/></button>
+      <button type="submit" className="primary" disabled={busy}>{busy ? 'Connecting…' : 'Enter command center'}<ArrowRight/></button>
     </form><p role="status">{error || 'Read only · Held in memory until you lock or reload.'}</p>
   </div></section></main>;
   return <Console session={session} busy={busy} select={selected => set({ ...session, selected })}
@@ -58,6 +58,17 @@ function Console({ session, busy, select, refresh, lock }: { session: Session; b
   const [last, show] = useState<Watch>();
   const [state, status] = useState<Connection>('Loading');
   const title = useRef<HTMLHeadingElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!menu) return;
+    function dismiss(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return;
+      toggle(false);
+      menuButton.current?.focus();
+    }
+    document.addEventListener('keydown', dismiss);
+    return () => document.removeEventListener('keydown', dismiss);
+  }, [menu]);
   const { token, selected, index: { journal, archive } } = session;
   const valid = journal?.shifts.some(s => s.id === selected);
   const data = valid && last?.report.id === selected && last.report.mode === journal?.mode ? last : undefined;
@@ -77,9 +88,9 @@ function Console({ session, busy, select, refresh, lock }: { session: Session; b
   }
   const offline = state === 'Reconnecting' || state === 'Disconnected';
   const live = data?.report.status === 'active' && data.report.metrics.worker === 'healthy' && journal?.mode === 'live' && state === 'Connected';
-  return <div className="shell" onKeyDown={e => { if (e.key === 'Escape' && menu) { toggle(false); document.getElementById('toggle')?.focus(); } }}>
+  return <div className="shell">
     <a className="skip" href="#content">Skip to workspace</a>
-    <aside><div className="mast"><Brand/><button id="toggle" aria-label="Navigation" aria-expanded={menu} aria-controls="pages" onClick={() => toggle(!menu)}>{menu ? <X/> : <Menu/>}</button></div>
+    <aside><div className="mast"><Brand/><button ref={menuButton} type="button" id="toggle" aria-label="Navigation" aria-expanded={menu} aria-controls="pages" onClick={() => toggle(!menu)}>{menu ? <X/> : <Menu/>}</button></div>
       <nav aria-label="Workspace" id="pages" className={menu ? 'open' : ''}>
         {(Object.keys(pages) as Page[]).map(key => {
           const [label, Icon] = pages[key];
