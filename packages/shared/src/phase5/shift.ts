@@ -1,0 +1,146 @@
+import { withReadSignal } from '../phase2/sonar.js';
+import { batch, cooldown, exhausted, identify, outcome, type Allowance, type Job, type Shift } from './policy.js';
+import { activitySink, type Mode } from '../phase6/events.js';
+import { ShiftStore, type Instruction } from './store.js';
+
+// A trusted code boundary, never deserialized from a shift or a finding. A deferred
+// result certifies no effect was dispatched. An uncertain result must be inspected.
+export interface Worker {
+  readonly quote: Allowance;
+  poll(signal: AbortSignal): Promise<unknown>;
+  work(key: string, signal: AbortSignal): Promise<unknown>;
+  inspect(key: string, signal: AbortSignal): Promise<unknown>;
+}
+function wait(ms: number, signal: AbortSignal) {
+  return new Promise<void>(resolve => {
+    const done = () => { clearTimeout(timer); signal.removeEventListener('abort', done); resolve(); };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', done, { once: true });
+  });
+}
+function finish(store: ShiftStore, state: Shift, status: Shift['status']) {
+  state.status = status;
+  store.record(state, status);
+}
+function defer(store: ShiftStore, state: Shift, error: unknown) {
+  const due = cooldown(error, ++state.failures, Date.now(), Math.random());
+  if (due === undefined) return finish(store, state, 'blocked');
+  if (state.failures >= state.policy.maxFailures) return finish(store, state, 'circuit_open');
+  state.due = due;
+  store.record(state, 'backoff');
+}
+async function poll(store: ShiftStore, state: Shift, worker: Worker, signal: AbortSignal) {
+  state.polls++;
+  state.due = Date.now() + state.policy.pollMs;
+  store.record(state, 'poll');
+  let rows;
+  try {
+    rows = batch.parse(await worker.poll(signal));
+  } catch (error) {
+    if (!signal.aborted) defer(store, state, error);
+    return;
+  }
+  if (signal.aborted || Date.now() >= state.start + state.policy.runtimeMs) return;
+  const before = state.jobs.length;
+  const known = new Set(state.jobs.map(item => item.taskId));
+  rows.sort((a, b) => Number(a.severity === 'INFO') - Number(b.severity === 'INFO') || a.key.localeCompare(b.key));
+  for (const { key } of rows) {
+    if (state.jobs.length === state.policy.maxTasks) break;
+    const taskId = identify(key);
+    if (known.has(taskId)) continue;
+    state.jobs.push({ key, taskId, attempts: 0, state: 'queued' });
+    known.add(taskId);
+  }
+  state.polled = true;
+  state.failures = 0;
+  state.due = Date.now() + (before === state.jobs.length ? state.policy.pollMs : 0);
+  const eligible = new Set(rows.map(item => item.key)).size;
+  const skipped = rows.filter(item => !known.has(identify(item.key))).map(item => item.key);
+  store.record(state, before === state.jobs.length ? 'idle' : 'queued', undefined, undefined,
+    { eligible, skipped: new Set(skipped).size });
+}
+async function dispatch(store: ShiftStore, state: Shift, job: Job, worker: Worker, signal: AbortSignal) {
+  const interrupted = job.state === 'inflight';
+  if (!interrupted) {
+    if (job.attempts >= state.policy.maxAttempts) return finish(store, state, 'attempt_limit');
+    const limit = exhausted(state, 1);
+    if (limit) return finish(store, state, limit);
+    job.attempts++;
+    job.state = 'inflight';
+  }
+  store.record(state, interrupted ? 'inspect' : 'reserved', job.taskId);
+  let result;
+  try {
+    result = outcome.parse(await (interrupted ? worker.inspect(job.key, signal) : worker.work(job.key, signal)));
+    if (result.taskId !== job.taskId) throw new Error('wrong task');
+  } catch {
+    // A cancellation leaves the reservation intact. Resume by observation only.
+    if (signal.aborted) return;
+    job.state = 'blocked';
+    return finish(store, state, 'blocked');
+  }
+  if (result.state === 'deferred') {
+    job.state = 'queued';
+    if (job.attempts >= state.policy.maxAttempts) return finish(store, state, 'attempt_limit');
+    return defer(store, state, 'deferred');
+  }
+  job.state = result.state;
+  if (result.runId) job.runId = result.runId;
+  state.failures = 0;
+  state.due = Date.now() + (state.jobs.some(item => item.state === 'queued') ? 0 : state.policy.pollMs);
+  store.record(state, result.state, job.taskId);
+  if (result.state === 'blocked') finish(store, state, 'blocked');
+}
+
+async function drain(store: ShiftStore, state: Shift, worker: Worker, signal: AbortSignal, end: number) {
+  const { policy } = state;
+  while (state.status === 'active') {
+    const now = Date.now();
+    if (now >= end) return finish(store, state, 'deadline');
+    if (signal.aborted || store.pauseRequested(state.id)) return finish(store, state, 'paused');
+    const next = state.jobs.find(item => item.state === 'inflight') ?? state.jobs.find(item => item.state === 'queued');
+    if (!next) {
+      if (policy.mode === 'once' && state.polled) return finish(store, state, 'drained');
+      if (state.jobs.length >= policy.maxTasks) return finish(store, state, 'task_limit');
+      if (state.polls >= policy.maxPolls) return finish(store, state, 'poll_limit');
+    }
+    if (state.due > now) await wait(Math.min(state.due, end) - now, signal);
+    else if (next) await dispatch(store, state, next, worker, signal);
+    else await poll(store, state, worker, signal);
+  }
+}
+
+// Bind any operator capability under the same lease as admission, never from JSON.
+export async function runShift(command: Instruction, source: Worker | ((store: ShiftStore) => Worker),
+  external?: AbortSignal, mode: Mode = 'simulated') {
+  const store = new ShiftStore(typeof source === 'function' ? 300000 : 60000, mode);
+  const stop = new AbortController();
+  const shutdown = () => stop.abort();
+  const signal = external ? AbortSignal.any([external, stop.signal]) : stop.signal;
+  let heartbeat: NodeJS.Timeout | undefined;
+  let deadline: NodeJS.Timeout | undefined;
+  try {
+    store.acquire();
+    const worker = typeof source === 'function' ? source(store) : source;
+    const state = store.open(typeof source === 'function' ? store.restart(command) : command, worker.quote);
+    const end = state.start + state.policy.runtimeMs;
+    process.once('SIGTERM', shutdown);
+    process.once('SIGINT', shutdown);
+    heartbeat = setInterval(() => {
+      try {
+        store.heartbeat();
+        if (store.pauseRequested(state.id)) shutdown();
+      } catch { shutdown(); }
+    }, 20000);
+    deadline = setTimeout(shutdown, Math.max(0, end - Date.now()));
+    await activitySink.run(entry => store.record(state, 'role', entry.taskId, entry),
+      () => withReadSignal(signal, () => drain(store, state, worker, signal, end)));
+    return state;
+  } finally {
+    clearInterval(heartbeat);
+    clearTimeout(deadline);
+    process.off('SIGTERM', shutdown);
+    process.off('SIGINT', shutdown);
+    store.close();
+  }
+}

@@ -1,0 +1,18 @@
+# Disposable local acceptance test, not a deployed API or a shift worker.
+name: nightguard-local-check
+services:
+  rehearsal:
+    build:
+      context: .
+      target: rehearsal
+    network_mode: none
+    read_only: true
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    cpus: 1.0
+    mem_limit: 512m
+    tmpfs:
+      - /nightguard/runs:rw,noexec,nosuid,nodev,uid=1000,gid=1000,mode=0700,size=32m
+    restart: "no"

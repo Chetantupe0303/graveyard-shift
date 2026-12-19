@@ -6,7 +6,7 @@ export default defineConfig(
   globalIgnores(['**/dist/**', 'coverage/**', 'runs/**', 'worktrees/**', '.worktrees/**']),
   js.configs.recommended,
   {
-    files: ['**/*.ts'],
+    files: ['**/*.ts', '**/*.tsx'],
     extends: [tseslint.configs.recommendedTypeChecked],
     languageOptions: {
       parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },

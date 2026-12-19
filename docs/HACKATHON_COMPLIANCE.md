@@ -10,9 +10,13 @@ Source: [WeMakeDevs Night Shift rules, judging and FAQ](https://www.wemakedevs.o
 - [ ] Working team on real Future AGI Omega, not just package imports. Show role handoffs, persistent progress and actual Tirion repairs.
 - [x] [Public SonarQube Cloud project](https://sonarcloud.io/dashboard?id=Chetantupe0303_graveyard-shift&branch=main) and passing **main** gate observed for the [initial foundation revision](evidence/README.md). Recheck on the full product before submission; this result covers only the foundation.
 - [ ] At least six consecutive unattended hours within the event. Target 7–8 hours. Keep UTC timestamps in `runs/`, including idle periods, failures and retries. Answering a prompt interrupts the window. No synthetic delays.
-- [ ] Separate live pull-the-plug demonstration during active work. Show the same run resuming, without repeating completed work or duplicating commits or PRs. Preserve reproduction steps for judges.
+- [x] [Live pull-the-plug demonstration](evidence/phase-4-live.md) with two kills before acknowledgement and the same Omega workflow resuming. One repair commit, one existing draft updated, no duplicated effects. [Reproduction and conflict review](PHASE_4.md). Operator-assisted, not unattended delivery.
 - [ ] Video ≤3 minutes: Tirion building, Omega working, real checks, interruption and resume, outcome. Verify links as a signed-out viewer.
 - [ ] Submit repository, Sonar project, sanitized log, video and feedback form covering both tools. Include known failures and lessons. Optional bonuses are not qualification gates.
+
+## Local inspection route
+
+[Phase 7 Judge mode](PHASE_7.md) presents the controlled Omega handoffs, restricted Tirion changes, interrupted coordinator, independent candidate checks and blocked delivery. The guided view is not itself the required video or overnight evidence. Use the original receipts for exact revisions and limitations.
 
 ## Official rubric → evidence to collect
 
