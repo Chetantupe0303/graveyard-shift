@@ -17,6 +17,8 @@ const updated = 'const count = items.length;\n';
 const sha = 'a'.repeat(40);
 const product = 'ea22d7374cefd28efbe042efa959e485b0614139';
 const reviewed = '5e28266d73a7b539377b6b2bfdb8c3c26f2c914f';
+const coordinator = '462bbba4688f98248d052d001b6fc65be08e9f61';
+const parents = new Map([[product, target.base], [reviewed, product], [coordinator, reviewed], [sha, coordinator]]);
 const emit = vi.fn();
 let repo: { content: string; status: string; head: string; diff: string; parent: string; version: string; summary: string };
 beforeEach(() => {
@@ -46,7 +48,7 @@ beforeEach(() => {
         if (args[1] === '--show-toplevel') return process.cwd();
         if (args[1] === '--verify') return args[2] === 'refs/remotes/origin/feature/phase-2' ? sha : target.base;
         return args[1] === 'HEAD' ? repo.head : 'common';
-      case 'cat-file': return `tree ${sha}\nparent ${args[2] === product ? target.base : args[2] === reviewed ? product : reviewed}\n\nmessage`;
+      case 'cat-file': return `tree ${sha}\nparent ${parents.get(args[2]!)}\n\nmessage`;
       case 'rev-list': return `${sha} ${repo.parent}`;
       case 'diff': return args[1] === '--name-status' ? repo.diff : repo.summary;
       case 'worktree': return '';
@@ -94,7 +96,7 @@ it('accepts only the named and tracked direct successor of the pinned chain', ()
   expect(mock.run).toHaveBeenLastCalledWith('git', ['worktree', 'add', '-b', branch, cwd, target.base], expect.anything());
 });
 
-it.each(['origin', 'root', 'branch', 'main', 'merge', 'source', 'dirty', 'ancestor', 'extra child'])('rejects coordinator %s drift before reservation', drift => {
+it.each(['origin', 'root', 'branch', 'main', 'merge', 'source', 'dirty', 'ancestor', 'skipped pin', 'extra child'])('rejects coordinator %s drift before reservation', drift => {
   repo.head = sha;
   const originalRun = mock.run.getMockImplementation()!;
   mock.run.mockImplementation((file: string, args: string[], options: unknown) => {
@@ -103,7 +105,8 @@ it.each(['origin', 'root', 'branch', 'main', 'merge', 'source', 'dirty', 'ancest
     if (drift === 'branch' && args[0] === 'branch') return 'main';
     if (drift === 'main' && args[1] === '--verify') return sha;
     if (args[0] === 'cat-file') {
-      if (drift === 'merge' && args[2] === sha) return `parent ${reviewed}\nparent ${target.base}`;
+      if (drift === 'merge' && args[2] === sha) return `parent ${coordinator}\nparent ${target.base}`;
+      if (drift === 'skipped pin' && args[2] === sha) return `parent ${reviewed}`;
       if (drift === 'ancestor' && args[2] === reviewed) return `parent ${target.base}`;
       if (drift === 'extra child' && args[2] === sha) return `parent ${'b'.repeat(40)}`;
     }

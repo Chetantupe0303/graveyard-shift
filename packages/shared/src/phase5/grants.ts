@@ -169,5 +169,9 @@ export function authorization(store: ShiftStore, command: Instruction) {
       checkState(minimumWindow);
       return valid()['claimed'] === null;
     },
-    completed: () => valid()['requests'] === 3 && valid()['claimed'] !== null };
+    expires: Date.parse(request.expiresUtc),
+    completed: () => {
+      const current = valid();
+      return current['requests'] === 3 && current['claimed'] !== null;
+    } };
 }

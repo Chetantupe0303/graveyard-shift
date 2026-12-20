@@ -66,11 +66,20 @@ export function runMonitor(input: Instruction, external?: AbortSignal, mode: 'li
       }
       return decision(item);
     }
+    async function pollSelected(signal: AbortSignal) {
+      const rows = batch.parse(await monitor.poll(signal)).filter(item => item.key === selected.issue);
+      if (rows.length > 1 || (rows.length && !isDeepStrictEqual(rows[0], plan.finding))) throw new Error('finding drift');
+      return rows;
+    }
     return {
-      quote,
-      async poll(signal) {
-        const rows = batch.parse(await monitor.poll(signal)).filter(item => item.key === selected.issue);
-        if (rows.length > 1 || (rows.length && !isDeepStrictEqual(rows[0], plan.finding))) throw new Error('finding drift');
+      quote, poll: pollSelected,
+      async observeAfterRepair(job, signal) {
+        if (job.taskId !== plan.taskId || job.key !== selected.issue || job.runId !== runId ||
+            job.attempts !== 1 || job.state !== 'publication_required' || Date.now() >= grant.expires || !completed()) {
+          throw new Error('handoff drift');
+        }
+        const rows = await pollSelected(signal);
+        if (Date.now() >= grant.expires || !completed()) throw new Error('grant drift');
         return rows;
       },
       async work(key, signal) {

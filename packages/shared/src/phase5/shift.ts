@@ -8,6 +8,7 @@ import { ShiftStore, type Instruction } from './store.js';
 export interface Worker {
   readonly quote: Allowance;
   poll(signal: AbortSignal): Promise<unknown>;
+  observeAfterRepair?(job: Readonly<Job>, signal: AbortSignal): Promise<unknown>;
   work(key: string, signal: AbortSignal): Promise<unknown>;
   inspect(key: string, signal: AbortSignal): Promise<unknown>;
 }
@@ -37,7 +38,13 @@ async function poll(store: ShiftStore, state: Shift, worker: Worker, signal: Abo
   store.record(state, 'poll');
   let rows;
   try {
-    rows = batch.parse(await worker.poll(signal));
+    const [job] = state.jobs;
+    // A full grant has no admission capacity, including after a restart. Only
+    // the bound read-only observer can run; never fall back to ordinary work.
+    if (state.jobs.length >= state.policy.maxTasks) {
+      if (!job || !worker.observeAfterRepair) throw new Error('missing observation capability');
+      rows = batch.parse(await worker.observeAfterRepair({ ...job }, signal));
+    } else rows = batch.parse(await worker.poll(signal));
   } catch (error) {
     if (!signal.aborted) defer(store, state, error);
     return;
@@ -107,7 +114,10 @@ async function drain(store: ShiftStore, state: Shift, worker: Worker, signal: Ab
     const next = state.jobs.find(item => item.state === 'inflight') ?? state.jobs.find(item => item.state === 'queued');
     if (!next) {
       if (policy.mode === 'once' && state.polled) return finish(store, state, 'drained');
-      if (state.jobs.length >= policy.maxTasks) return finish(store, state, 'task_limit');
+      if (state.jobs.length >= policy.maxTasks && !(worker.observeAfterRepair && policy.maxTasks === 1 &&
+          policy.mode !== 'once' && state.jobs[0]?.state === 'publication_required')) {
+        return finish(store, state, 'task_limit');
+      }
       if (state.polls >= policy.maxPolls) return finish(store, state, 'poll_limit');
     }
     if (state.due > now) await wait(Math.min(state.due, end) - now, signal);

@@ -61,6 +61,46 @@ it('honors an overnight UTC window, renews the lease and emits honest empty poll
   expect(vi.getTimerCount()).toBe(0);
 }, 100000); // Nine virtual hours still require 1,620 real fenced SQLite heartbeats.
 
+it('observes seven simulated hours after handoff without admitting or reserving another task', async () => {
+  const io = fixture();
+  const taskId = identify(row.key);
+  const runId = randomUUID();
+  io.work.mockResolvedValue({ taskId, runId, state: 'publication_required' });
+  const observeAfterRepair = vi.fn().mockResolvedValue([row, { ...row, key: 'unapproved' }]);
+  const run = runShift(start({ mode: 'scheduled', startUtc: new Date(epoch).toISOString(), maxTasks: 1,
+    maxAttempts: 1, runtimeMs: 25200000, pollMs: 300000, maxPolls: 90, budget: quote }), { ...io, observeAfterRepair });
+  await vi.advanceTimersByTimeAsync(25200000);
+  expect(await run).toMatchObject({ status: 'deadline', polls: 84, jobs: [{ taskId, runId, attempts: 1, state: 'publication_required' }] });
+  expect(io.poll).toHaveBeenCalledOnce();
+  expect(io.work).toHaveBeenCalledOnce();
+  expect(io.inspect).not.toHaveBeenCalled();
+  expect(observeAfterRepair).toHaveBeenCalledTimes(83);
+  const data = snapshot(id, 'simulated');
+  expect(data.events.filter(event => event.type === 'reserved')).toHaveLength(1);
+  expect(data.events.filter(event => event.type === 'idle').every(event => event.poll?.skipped === 1)).toBe(true);
+  expect(observations(data)).toEqual({ completed: 84, unconfirmed: 0, longestObservedSpanMs: 83 * 300000, cleanExit: false });
+}, 100000);
+
+it('resumes a paused handoff as read-only and honors the original poll cap and failed-read verdict', async () => {
+  const io = fixture();
+  const ctrl = new AbortController();
+  io.work.mockResolvedValue({ taskId: identify(row.key), runId: randomUUID(), state: 'publication_required' });
+  const observeAfterRepair = vi.fn().mockImplementationOnce(() => {
+    ctrl.abort();
+    return Promise.resolve([]);
+  }).mockRejectedValueOnce(new Error('fetch failed'));
+  const worker = { ...io, observeAfterRepair };
+  const run = runShift(start({ mode: 'continuous', maxTasks: 1, maxAttempts: 1 }), worker, ctrl.signal);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect((await run).status).toBe('paused');
+  const recovery = runShift(resume(), worker);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(await recovery).toMatchObject({ status: 'poll_limit', polls: 3, failures: 1, polled: false });
+  expect(io.work).toHaveBeenCalledOnce();
+  expect(observeAfterRepair).toHaveBeenCalledTimes(2);
+  expect(observations(snapshot(id, 'simulated'))).toMatchObject({ completed: 1, unconfirmed: 2 });
+});
+
 it('admits each scheduled epoch once even when a second caller supplies a fresh UUID', async () => {
   const io = fixture();
   const command = start({ mode: 'scheduled', startUtc: new Date(epoch).toISOString(), maxPolls: 1 });

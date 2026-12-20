@@ -8,7 +8,7 @@ import { identity } from '../../packages/shared/src/phase2/local.js';
 import { propose, workerFingerprint, type Event, type RepairGuard } from '../../packages/shared/src/phase2/worker.js';
 import { inspectTask, start } from '../../packages/shared/src/phase3/workflow.js';
 import { preauthorize, revoke } from '../../packages/shared/src/phase5/grants.js';
-import { runMonitor as monitorShift } from '../../packages/shared/src/phase5/monitor.js';
+import { monitor, runMonitor as monitorShift } from '../../packages/shared/src/phase5/monitor.js';
 import { foundation, identify, type Schedule } from '../../packages/shared/src/phase5/policy.js';
 import { snapshot } from '../../packages/shared/src/phase6/journal.js';
 import { morning } from '../../packages/shared/src/phase6/report.js';
@@ -109,6 +109,47 @@ it('reopens one reviewed plan, charges three guarded calls, independently verifi
   expect(record()?.['revoked']).toBeTypeOf('number');
   expect(record()?.['requests']).toBe(3);
   expect(calls).toBe(3);
+}, 30000);
+
+it.each(['complete', 'revoked', 'changed'])('restricts observation after a %s handoff to the original grant', async scenario => {
+  const continuous = { ...policy, mode: 'continuous' as const, maxPolls: 2, pollMs: 1000 };
+  const fingerprint = await preauthorize({ ...request(), policy: continuous }, approve);
+  const polls = vi.spyOn(monitor, 'poll').mockResolvedValueOnce([finding]).mockImplementationOnce(() => {
+    if (scenario === 'revoked') revoke(id, fingerprint);
+    const line = scenario === 'changed' ? 2 : 1;
+    return Promise.resolve([{ ...finding, line }, { ...finding, key: 'unapproved' }]);
+  });
+  try {
+    const state = await runMonitor({ ...command(), policy: continuous });
+    expect(state).toMatchObject({ status: scenario === 'complete' ? 'poll_limit' : 'blocked', polls: 2,
+      jobs: [{ runId, attempts: 1, state: 'publication_required' }] });
+    expect(polls).toHaveBeenCalledTimes(2);
+    expect(calls).toBe(3);
+    expect(record()?.['requests']).toBe(3);
+    expect(io.prepare).toHaveBeenCalledOnce();
+    expect(io.repair).toHaveBeenCalledOnce();
+    expect(io.verifyDraft).not.toHaveBeenCalled();
+  } finally { polls.mockRestore(); }
+}, 30000);
+
+it('does not observe or redispatch a handed-off job when resuming after grant expiry', async () => {
+  const continuous = { ...policy, mode: 'continuous' as const, maxPolls: 3, pollMs: 1000 };
+  await preauthorize({ ...request(), policy: continuous }, approve);
+  const ctrl = new AbortController();
+  const polls = vi.spyOn(monitor, 'poll').mockResolvedValueOnce([finding]).mockImplementationOnce(() => {
+    ctrl.abort();
+    return Promise.resolve([]);
+  });
+  try {
+    expect((await runMonitor({ ...command(), policy: continuous }, ctrl.signal)).status).toBe('paused');
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1900000);
+    try {
+      expect(await runMonitor({ action: 'resume', id })).toMatchObject({ status: 'blocked', polls: 3,
+        jobs: [{ runId, attempts: 1, state: 'publication_required' }] });
+      expect(polls).toHaveBeenCalledTimes(2);
+      expect(calls).toBe(3);
+    } finally { clock.mockRestore(); }
+  } finally { polls.mockRestore(); }
 }, 30000);
 
 it('requires an exact coordinator at enrollment and blocks drift before shift admission', async () => {
