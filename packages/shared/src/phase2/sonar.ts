@@ -161,7 +161,7 @@ export async function discover() {
 export async function observeFoundation() {
   const { analysisId, total, eligible, gate, fingerprints } = await scan(true);
   return { analysisId, total, gate, eligible: eligible.length,
-    issuesDigest: createHash('sha256').update(fingerprints.sort().join('')).digest('hex') };
+    issuesDigest: createHash('sha256').update(fingerprints.sort((a, b) => a.localeCompare(b, 'en-US')).join('')).digest('hex') };
 }
 
 export type Candidate = { pr: number; sha: string; branch: string; task: string; issue: string };
