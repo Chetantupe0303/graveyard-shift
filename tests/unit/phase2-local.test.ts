@@ -15,6 +15,8 @@ const { branch, cwd } = identity(finding);
 const original = 'let count = 0;\ncount = items.length;\n';
 const updated = 'const count = items.length;\n';
 const sha = 'a'.repeat(40);
+const product = 'ea22d7374cefd28efbe042efa959e485b0614139';
+const reviewed = '5e28266d73a7b539377b6b2bfdb8c3c26f2c914f';
 const emit = vi.fn();
 let repo: { content: string; status: string; head: string; diff: string; parent: string; version: string; summary: string };
 beforeEach(() => {
@@ -42,8 +44,9 @@ beforeEach(() => {
       case 'remote': return `https://github.com/${target.owner}/${target.repo}.git`;
       case 'rev-parse':
         if (args[1] === '--show-toplevel') return process.cwd();
-        if (args[1] === '--verify') return target.base;
+        if (args[1] === '--verify') return args[2] === 'refs/remotes/origin/feature/phase-2' ? sha : target.base;
         return args[1] === 'HEAD' ? repo.head : 'common';
+      case 'cat-file': return `tree ${sha}\nparent ${args[2] === product ? target.base : args[2] === reviewed ? product : reviewed}\n\nmessage`;
       case 'rev-list': return `${sha} ${repo.parent}`;
       case 'diff': return args[1] === '--name-status' ? repo.diff : repo.summary;
       case 'worktree': return '';
@@ -69,8 +72,8 @@ it('creates only the dedicated worktree and verifies the exact diff before and a
   expect(verifyCommit(finding, sha)).toMatch(/^[a-f0-9]{64}$/);
 });
 
-it('accepts a clean direct product child but reserves only after checking the pinned repair base', () => {
-  repo.head = sha;
+it.each([product, reviewed])('accepts pinned product %s but prepares only at the pinned repair base', head => {
+  repo.head = head;
   const reserve = vi.fn();
   prepare(finding, reserve);
   expect(reserve).toHaveBeenCalledOnce();
@@ -78,7 +81,20 @@ it('accepts a clean direct product child but reserves only after checking the pi
   expect(reserve.mock.invocationCallOrder[0]).toBeLessThan(mock.run.mock.invocationCallOrder.at(-1)!);
 });
 
-it.each(['origin', 'root', 'branch', 'main', 'merge', 'source', 'dirty'])('rejects coordinator %s drift before reservation', drift => {
+it('accepts only the named and tracked direct successor of the pinned chain', () => {
+  repo.head = sha;
+  const reserve = vi.fn();
+  expect(() => prepare(finding, reserve)).toThrow('checkout');
+  expect(() => prepare(finding, reserve, reviewed)).toThrow('checkout');
+  repo.head = 'c'.repeat(40);
+  expect(() => prepare(finding, reserve, repo.head)).toThrow('checkout');
+  repo.head = sha;
+  prepare(finding, reserve, sha);
+  expect(reserve).toHaveBeenCalledOnce();
+  expect(mock.run).toHaveBeenLastCalledWith('git', ['worktree', 'add', '-b', branch, cwd, target.base], expect.anything());
+});
+
+it.each(['origin', 'root', 'branch', 'main', 'merge', 'source', 'dirty', 'ancestor', 'extra child'])('rejects coordinator %s drift before reservation', drift => {
   repo.head = sha;
   const originalRun = mock.run.getMockImplementation()!;
   mock.run.mockImplementation((file: string, args: string[], options: unknown) => {
@@ -86,13 +102,17 @@ it.each(['origin', 'root', 'branch', 'main', 'merge', 'source', 'dirty'])('rejec
     if (drift === 'root' && args[1] === '--show-toplevel') return '..';
     if (drift === 'branch' && args[0] === 'branch') return 'main';
     if (drift === 'main' && args[1] === '--verify') return sha;
-    if (drift === 'merge' && args[0] === 'rev-list') return `${sha} ${target.base} ${sha}`;
-    if (drift === 'source' && args[0] === 'diff') return source;
+    if (args[0] === 'cat-file') {
+      if (drift === 'merge' && args[2] === sha) return `parent ${reviewed}\nparent ${target.base}`;
+      if (drift === 'ancestor' && args[2] === reviewed) return `parent ${target.base}`;
+      if (drift === 'extra child' && args[2] === sha) return `parent ${'b'.repeat(40)}`;
+    }
+    if (drift === 'source' && args[0] === 'diff' && args.includes(sha)) return source;
     if (drift === 'dirty' && args[0] === 'status') return ' M package.json';
     return originalRun(file, args, options) as string;
   });
   const reserve = vi.fn();
-  expect(() => prepare(finding, reserve)).toThrow('checkout');
+  expect(() => prepare(finding, reserve, sha)).toThrow('checkout');
   expect(reserve).not.toHaveBeenCalled();
   expect(mock.run).not.toHaveBeenCalledWith('git', expect.arrayContaining(['worktree']), expect.anything());
 });

@@ -26,9 +26,21 @@ export function git(cwd: string, ...args: string[]) {
   return run(cwd, 'git', args).trimEnd();
 }
 
-// Coordinator code may be the reviewed product commit. The repair always starts
-// at the independently pinned main revision, never at the coordinator's HEAD.
-function checkCoordinator() {
+// Product PR #2 has two pinned commits. A single successor must be named
+// separately by the trusted operator grant, never by the shift schedule.
+const product = 'ea22d7374cefd28efbe042efa959e485b0614139';
+const reviewed = '5e28266d73a7b539377b6b2bfdb8c3c26f2c914f';
+
+function requireProductChild(commit: string, parent: string) {
+  // Read real commit headers, not ancestry rewritten by local grafts.
+  const parents = git('.', 'cat-file', 'commit', commit).split('\n\n', 1)[0]!.split('\n').filter(line => line.startsWith('parent '));
+  if (parents.length !== 1 || parents[0] !== `parent ${parent}` ||
+      git('.', 'diff', '--no-ext-diff', '--no-textconv', '--name-only', target.base, commit, '--', source) !== '') {
+    throw new Error('unexpected product checkout');
+  }
+}
+
+export function checkCoordinator(approved?: string) {
   const root = resolve('.');
   const head = git('.', 'rev-parse', 'HEAD');
   const remote = `https://github.com/${target.owner}/${target.repo}.git`;
@@ -37,14 +49,22 @@ function checkCoordinator() {
       git('.', 'remote', 'get-url', '--all', 'origin') !== remote ||
       git('.', 'rev-parse', '--verify', 'refs/heads/main') !== target.base ||
       git('.', 'status', '--porcelain=v1', '--untracked-files=all') !== '') throw new Error('unexpected checkout');
+  if (approved !== undefined && (head !== approved || !/^[a-f0-9]{40}$/.test(approved) ||
+      git('.', 'rev-parse', '--verify', 'refs/remotes/origin/feature/phase-2') !== approved)) {
+    throw new Error('unreviewed coordinator checkout');
+  }
   if (head === target.base) return;
-  if (git('.', 'rev-list', '--parents', '-1', head) !== `${head} ${target.base}` ||
-      git('.', 'diff', '--name-only', target.base, head, '--', source) !== '') throw new Error('unexpected product checkout');
+  requireProductChild(product, target.base);
+  if (head === product) return;
+  requireProductChild(reviewed, product);
+  if (head === reviewed) return;
+  if (!approved) throw new Error('unexpected product checkout');
+  requireProductChild(head, reviewed);
 }
 
-export function prepare(finding: Finding, reserve?: () => void) {
+export function prepare(finding: Finding, reserve?: () => void, approved?: string) {
   const { branch, cwd } = identity(finding);
-  checkCoordinator();
+  checkCoordinator(approved);
   const parent = dirname(cwd);
   mkdirSync(parent, { recursive: true });
   if (realpathSync(parent) !== parent) throw new Error('unsafe worktree root');

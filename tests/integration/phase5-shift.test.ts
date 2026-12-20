@@ -7,6 +7,8 @@ import { GitHubQuotaError, source } from '../../packages/shared/src/phase2/sonar
 import { foundation, identify, type Schedule } from '../../packages/shared/src/phase5/policy.js';
 import { runShift, type Worker } from '../../packages/shared/src/phase5/shift.js';
 import { initialize, ShiftStore } from '../../packages/shared/src/phase5/store.js';
+import { snapshot } from '../../packages/shared/src/phase6/journal.js';
+import { observations } from '../../packages/shared/src/phase6/observations.js';
 
 const home = process.cwd();
 const epoch = Date.parse('2026-12-18T20:00:00Z');
@@ -51,6 +53,10 @@ it('honors an overnight UTC window, renews the lease and emits honest empty poll
   await vi.advanceTimersByTimeAsync(8 * 3600000 + 1);
   expect(await run).toMatchObject({ status: 'deadline', polls: 8, jobs: [] });
   expect(events().filter(event => event === 'idle')).toHaveLength(8);
+  const data = snapshot(id, 'simulated');
+  expect(observations(data)).toEqual({ completed: 8, unconfirmed: 0, longestObservedSpanMs: 7 * 3600000, cleanExit: false });
+  expect(() => observations({ ...data, mode: 'live' })).toThrow('foreign observation');
+  expect(() => observations({ ...data, events: data.events.filter(event => event.type !== 'poll') })).toThrow('invalid observation');
   expect(io.work).not.toHaveBeenCalled();
   expect(vi.getTimerCount()).toBe(0);
 }, 100000); // Nine virtual hours still require 1,620 real fenced SQLite heartbeats.
@@ -100,6 +106,36 @@ it('honors rate-limit reset and jitter, then opens a persistent circuit instead 
   await vi.advanceTimersByTimeAsync(1);
   expect(await run).toMatchObject({ status: 'circuit_open', failures: 3, polls: 3 });
   expect(events()).toEqual(['scheduled', 'poll', 'backoff', 'poll', 'backoff', 'poll', 'circuit_open']);
+});
+
+it.each([1, 2])('does not certify the final failed read at poll cap %i', async maxPolls => {
+  const io = fixture();
+  if (maxPolls === 2) io.poll.mockResolvedValueOnce([]);
+  io.poll.mockRejectedValue(new Error('fetch failed'));
+  const run = runShift(start({ mode: 'continuous', maxPolls }), io);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(await run).toMatchObject({ status: 'poll_limit', polled: false, failures: 1 });
+  const data = snapshot(id, 'simulated');
+  expect(observations(data)).toMatchObject({ completed: maxPolls - 1, unconfirmed: 1, cleanExit: false });
+  expect(() => observations({ ...data, state: { ...data.state, polls: 0 } })).toThrow('poll count');
+});
+
+it('keeps a deadline reservation active for inspection only, even if the first inspection is inconclusive', async () => {
+  const io = fixture();
+  io.work.mockImplementationOnce((_key, signal) => new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(new Error('deadline')), { once: true });
+  }));
+  const run = runShift(start({ runtimeMs: 1000 }), io);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(await run).toMatchObject({ status: 'paused', jobs: [{ state: 'inflight', attempts: 1 }] });
+  await expect(runShift({ ...start(), id: randomUUID() }, io)).rejects.toThrow('UNIQUE');
+  io.inspect.mockResolvedValueOnce({ taskId: identify(row.key), state: 'deferred' });
+  expect(await runShift(resume(), io)).toMatchObject({ status: 'paused', jobs: [{ state: 'inflight' }] });
+  expect(await runShift(resume(), io)).toMatchObject({ status: 'deadline', jobs: [{ state: 'approval', attempts: 1 }] });
+  expect(io.poll).toHaveBeenCalledOnce();
+  expect(io.work).toHaveBeenCalledOnce();
+  expect(io.inspect).toHaveBeenCalledTimes(2);
+  expect(events().slice(-4)).toEqual(['resumed', 'inspect', 'approval', 'deadline']);
 });
 
 it('retries only a certified deferral within both attempt and budget ceilings', async () => {

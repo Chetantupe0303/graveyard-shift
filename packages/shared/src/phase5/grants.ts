@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
-import { git } from '../phase2/local.js';
+import { checkCoordinator, git } from '../phase2/local.js';
 import { identifier, source, target } from '../phase2/sonar.js';
 import { review, workerFingerprint, type RepairGuard } from '../phase2/worker.js';
 import { digest, makePlan, scope } from '../phase3/contracts.js';
@@ -17,6 +17,7 @@ import { ShiftStore, type Instruction } from './store.js';
 const enrollment = z.strictObject({
   id: z.uuidv4(), policy: schedule, issue: identifier, runId: z.uuidv4(), expiresUtc: z.iso.datetime(),
   route: z.literal('chatgpt/gpt-6.3-astra'), worker: digest, evidence: digest,
+  coordinator: z.string().regex(/^[a-f0-9]{40}$/),
   perRequest: z.strictObject({ tokens: z.int().positive().max(333333333), costMicros: z.int().positive().max(333333333) }),
 });
 const binding = z.strictObject({ version: z.literal(1), taskId: digest, branch: z.string(), finding: candidate,
@@ -57,6 +58,7 @@ function reservation(entry: Grant) {
 // The callback must attest this exact digest after independent provider review.
 export async function preauthorize(data: unknown, approve: (scope: Readonly<Grant>, fingerprint: string) => string) {
   const request = enrollment.parse(data);
+  checkCoordinator(request.coordinator);
   const saved = await inspectTask(input(request.issue));
   if (saved.item.runId !== request.runId || workerFingerprint('.') !== request.worker) deny();
   const entry = grant.parse({ enrollment: request, binding: bind(saved) });
@@ -103,6 +105,7 @@ export function authorization(store: ShiftStore, command: Instruction) {
   const { taskId, local, cwd } = scope(selected);
   if (row['fingerprint'] !== fingerprint || request.id !== id || row['task'] !== taskId || row['run'] !== request.runId ||
       plan.taskId !== taskId || plan.branch !== local || plan.finding.key !== request.issue) deny();
+  checkCoordinator(request.coordinator);
   const quote = reservation(entry);
   const policy = command.action === 'start' ? command.policy : validateState(JSON.parse(String(
     store.db.prepare('SELECT data FROM shifts WHERE id=? AND active=1').get(id)?.['data']))).policy;
@@ -126,6 +129,7 @@ export function authorization(store: ShiftStore, command: Instruction) {
   function claim(signal: AbortSignal) {
     let calls = 0;
     const guard: RepairGuard = {
+      coordinator: request.coordinator,
       check(reserveMs) {
         signal.throwIfAborted();
         checkState(reserveMs);
@@ -134,6 +138,7 @@ export function authorization(store: ShiftStore, command: Instruction) {
       },
       beforeRequest(path) {
         guard.check(125000);
+        checkCoordinator(request.coordinator);
         if (path !== cwd || workerFingerprint(path) !== request.worker) deny();
         guard.check(95000);
         const updated = store.db.prepare(`UPDATE repair_grants SET requests=requests+1

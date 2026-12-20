@@ -46,7 +46,7 @@ function workerFailure(code: string | undefined, stdout: string, stderr: string)
   return { reason, ...(report?.model_steps === undefined ? {} : { modelSteps: report.model_steps }) };
 }
 
-export type RepairGuard = { check: (reserveMs: number) => void; beforeRequest: (cwd: string) => void };
+export type RepairGuard = { readonly coordinator: string; check: (reserveMs: number) => void; beforeRequest: (cwd: string) => void };
 function runtime() {
   const env: NodeJS.ProcessEnv = {};
   for (const key of ['LOCALAPPDATA', 'APPDATA', 'USERPROFILE', 'SystemRoot', 'TEMP', 'TMP']) env[key] = process.env[key];

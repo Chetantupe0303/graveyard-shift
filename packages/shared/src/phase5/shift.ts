@@ -31,6 +31,8 @@ function defer(store: ShiftStore, state: Shift, error: unknown) {
 }
 async function poll(store: ShiftStore, state: Shift, worker: Worker, signal: AbortSignal) {
   state.polls++;
+  // A prior successful read must not certify an interrupted or failed final poll.
+  state.polled = false;
   state.due = Date.now() + state.policy.pollMs;
   store.record(state, 'poll');
   let rows;
@@ -79,6 +81,10 @@ async function dispatch(store: ShiftStore, state: Shift, job: Job, worker: Worke
     job.state = 'blocked';
     return finish(store, state, 'blocked');
   }
+  if (interrupted && result.state === 'deferred') {
+    // Inspection did not establish an outcome. Never convert an uncertain effect to a new dispatch.
+    return finish(store, state, 'paused');
+  }
   if (result.state === 'deferred') {
     job.state = 'queued';
     if (job.attempts >= state.policy.maxAttempts) return finish(store, state, 'attempt_limit');
@@ -96,7 +102,7 @@ async function drain(store: ShiftStore, state: Shift, worker: Worker, signal: Ab
   const { policy } = state;
   while (state.status === 'active') {
     const now = Date.now();
-    if (now >= end) return finish(store, state, 'deadline');
+    if (now >= end) return finish(store, state, state.jobs.some(job => job.state === 'inflight') ? 'paused' : 'deadline');
     if (signal.aborted || store.pauseRequested(state.id)) return finish(store, state, 'paused');
     const next = state.jobs.find(item => item.state === 'inflight') ?? state.jobs.find(item => item.state === 'queued');
     if (!next) {
@@ -132,9 +138,18 @@ export async function runShift(command: Instruction, source: Worker | ((store: S
         if (store.pauseRequested(state.id)) shutdown();
       } catch { shutdown(); }
     }, 20000);
-    deadline = setTimeout(shutdown, Math.max(0, end - Date.now()));
+    const remaining = end - Date.now();
+    // An expired reservation permits one bounded inspection on explicit resume,
+    // never a new dispatch, poll, or extension of the original shift.
+    const pending = command.action === 'resume' && remaining <= 0 && state.jobs.find(job => job.state === 'inflight');
+    deadline = setTimeout(shutdown, pending ? 60000 : Math.max(0, remaining));
     await activitySink.run(entry => store.record(state, 'role', entry.taskId, entry),
-      () => withReadSignal(signal, () => drain(store, state, worker, signal, end)));
+      () => withReadSignal(signal, async () => {
+        if (pending && !signal.aborted && !store.pauseRequested(state.id)) {
+          await dispatch(store, state, pending, worker, signal);
+        }
+        await drain(store, state, worker, signal, end);
+      }));
     return state;
   } finally {
     clearInterval(heartbeat);

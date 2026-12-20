@@ -1,7 +1,9 @@
 import { resolve } from 'node:path';
 import process from 'node:process';
 import { runMonitor } from '../packages/shared/dist/phase5/monitor.js';
-import { initialize, instruction, ShiftStore } from '../packages/shared/dist/phase5/store.js';
+import { initialize, instruction } from '../packages/shared/dist/phase5/store.js';
+import { snapshot } from '../packages/shared/dist/phase6/journal.js';
+import { observations } from '../packages/shared/dist/phase6/observations.js';
 
 if (process.cwd() !== resolve(import.meta.dirname, '..')) throw new Error('Run from feature root');
 const [action, arg, ...rest] = process.argv.slice(2);
@@ -11,16 +13,16 @@ try {
     initialize();
     process.stdout.write('Shift store initialized\n');
   } else if (action === 'events') {
-    const store = new ShiftStore();
-    try {
-      for (const event of store.events(arg)) process.stdout.write(JSON.stringify(event) + '\n');
-    } finally { store.close(); }
+    const data = snapshot(arg, 'live');
+    observations(data);
+    for (const event of data.events) process.stdout.write(JSON.stringify(event) + '\n');
   } else {
     const command = instruction.parse(action === 'start' ? { ...JSON.parse(arg), action } : { action, id: arg });
     const result = await runMonitor(command);
-    process.stdout.write(JSON.stringify({ id: result.id, status: result.status, polls: result.polls,
+    const evidence = observations(snapshot(result.id, 'live'));
+    process.stdout.write(JSON.stringify({ id: result.id, status: result.status, polls: result.polls, evidence,
       tasks: result.jobs.map(({ taskId, state, attempts, runId }) => ({ taskId, state, attempts, runId })) }) + '\n');
-    if (!['drained', 'deadline', 'poll_limit', 'task_limit'].includes(result.status)) process.exitCode = 1;
+    if (!evidence.cleanExit) process.exitCode = 1;
   }
 } catch {
   process.stderr.write('Shift unavailable or invalid; inspect the private shift state before retrying.\n');

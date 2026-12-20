@@ -8,7 +8,7 @@ import { identity } from '../../packages/shared/src/phase2/local.js';
 import { propose, workerFingerprint, type Event, type RepairGuard } from '../../packages/shared/src/phase2/worker.js';
 import { inspectTask, start } from '../../packages/shared/src/phase3/workflow.js';
 import { preauthorize, revoke } from '../../packages/shared/src/phase5/grants.js';
-import { runMonitor } from '../../packages/shared/src/phase5/monitor.js';
+import { runMonitor as monitorShift } from '../../packages/shared/src/phase5/monitor.js';
 import { foundation, identify, type Schedule } from '../../packages/shared/src/phase5/policy.js';
 import { snapshot } from '../../packages/shared/src/phase6/journal.js';
 import { morning } from '../../packages/shared/src/phase6/report.js';
@@ -16,14 +16,14 @@ import { initialize, ShiftStore } from '../../packages/shared/src/phase5/store.j
 
 // Actual Omega plan/approval threads, SQLite, Phase 3 roles, Phase 5 monitor and
 // CommandSubagentRunner. No network, real subprocess, grant or repository write.
-const io = vi.hoisted(() => ({ discover: vi.fn(), git: vi.fn(), spawn: vi.fn(), prepare: vi.fn(),
+const io = vi.hoisted(() => ({ discover: vi.fn(), git: vi.fn(), spawn: vi.fn(), prepare: vi.fn(), coordinator: vi.fn(),
   review: vi.fn(), repair: vi.fn(), verifyDraft: vi.fn(), unpublished: vi.fn() }));
 vi.mock(import('node:child_process'), async original => ({ ...await original(), spawnSync: io.spawn }));
 vi.mock(import('../../packages/shared/src/phase2/github.js'), async original => ({ ...await original(),
   verifyBase: vi.fn(), requireUnpublished: io.unpublished, verifyDraft: io.verifyDraft }));
 vi.mock(import('../../packages/shared/src/phase2/sonar.js'), async original => ({ ...await original(), discover: io.discover }));
 vi.mock(import('../../packages/shared/src/phase2/local.js'), async original => ({ ...await original(),
-  git: io.git, prepare: io.prepare, reviewWorktree: io.review, repair: io.repair }));
+  git: io.git, checkCoordinator: io.coordinator, prepare: io.prepare, reviewWorktree: io.review, repair: io.repair }));
 const home = process.cwd();
 const before = 'let count = 0;\ncount = items.length;';
 const finding = { key: 'issue', rule: 'typescript:S1854', path: source, severity: 'MINOR', line: 1 } as const;
@@ -39,10 +39,11 @@ let calls: number;
 let runId: string;
 let verdict: string;
 const command = () => ({ action: 'start', id, policy }) as const;
+const runMonitor = (input: Parameters<typeof monitorShift>[0], signal?: AbortSignal) => monitorShift(input, signal, 'simulated');
 const due = () => new Date(Date.now() + 1800000).toISOString();
 const receipt = 'f'.repeat(64);
 const request = () => ({ id, policy, runId, issue: finding.key, expiresUtc: due(), route: 'chatgpt/gpt-6.3-astra',
-  worker: profile, evidence: '4'.repeat(64), perRequest: { tokens: 2000000, costMicros: 3000000 } });
+  coordinator: 'a'.repeat(40), worker: profile, evidence: '4'.repeat(64), perRequest: { tokens: 2000000, costMicros: 3000000 } });
 function record() {
   const store = new ShiftStore();
   try { return store.db.prepare('SELECT claimed,revoked,requests FROM repair_grants WHERE shift=?').get(id); }
@@ -83,6 +84,7 @@ afterEach(() => {
 });
 
 it('reopens one reviewed plan, charges three guarded calls, independently verifies, and stops before publication', async () => {
+  expect(() => monitorShift(command())).toThrow('test environment');
   const fingerprint = await preauthorize(request(), approve);
   const result = await runMonitor(command());
   expect(result).toMatchObject({ status: 'drained', quote: budget, jobs: [{ runId, attempts: 1,
@@ -91,6 +93,8 @@ it('reopens one reviewed plan, charges three guarded calls, independently verifi
   expect(record()?.['requests']).toBe(3);
   expect(calls).toBe(3);
   expect(io.review).toHaveBeenCalledOnce();
+  expect(io.prepare).toHaveBeenCalledWith(finding, expect.any(Function), request().coordinator);
+  expect(io.coordinator.mock.calls).toEqual(Array(5).fill([request().coordinator]));
   const telemetry = snapshot(id, 'simulated');
   expect(telemetry.events.filter(e => e.type === 'role').map(e => e.step))
     .toEqual(['plan', 'assess', 'repair', 'review', 'handoff']);
@@ -106,6 +110,16 @@ it('reopens one reviewed plan, charges three guarded calls, independently verifi
   expect(record()?.['requests']).toBe(3);
   expect(calls).toBe(3);
 }, 30000);
+
+it('requires an exact coordinator at enrollment and blocks drift before shift admission', async () => {
+  await expect(preauthorize({ ...request(), coordinator: undefined }, approve)).rejects.toThrow();
+  await expect(preauthorize({ ...request(), coordinator: 'feature/phase-2' }, approve)).rejects.toThrow();
+  await preauthorize(request(), approve);
+  io.coordinator.mockImplementationOnce(() => { throw new Error('checkout drift'); });
+  await expect(runMonitor(command())).rejects.toThrow('checkout drift');
+  expect(record()).toMatchObject({ requests: 0, claimed: null });
+  expect(calls).toBe(0);
+});
 
 it('does not confer authority from a schedule, budget, different shift, revocation or duplicate enrollment', async () => {
   const fingerprint = await preauthorize(request(), approve);

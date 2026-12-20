@@ -46,7 +46,10 @@ export const monitor: Worker = {
   inspect,
 };
 
-export function runMonitor(input: Instruction, external?: AbortSignal) {
+export function runMonitor(input: Instruction, external?: AbortSignal, mode: 'live' | 'simulated' = 'live') {
+  if (mode === 'live' && (process.env['VITEST'] !== undefined || process.env['NODE_ENV'] === 'test')) {
+    throw new Error('test environment cannot produce live evidence');
+  }
   const command = instruction.parse(input);
   return runShift(command, store => {
     const grant = authorization(store, command);
@@ -87,5 +90,5 @@ export function runMonitor(input: Instruction, external?: AbortSignal) {
         return result;
       },
     };
-  }, external, process.env['VITEST'] ? 'simulated' : 'live');
+  }, external, mode);
 }
