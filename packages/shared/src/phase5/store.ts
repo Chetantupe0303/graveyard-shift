@@ -35,6 +35,9 @@ export class ShiftStore extends Ledger {
   pauseRequested(id: string) {
     return !!this.db.prepare('SELECT 1 FROM pause_requests WHERE id=?').get(id);
   }
+  requireNoGrant(id: string) {
+    if (this.db.prepare('SELECT 1 FROM repair_grants WHERE shift=?').get(id)) throw new Error('grant conflict');
+  }
   // Additive migration under the coordinator fence; no reset of existing shifts.
   prepareGrants() {
     this.heartbeat();
@@ -56,7 +59,7 @@ export class ShiftStore extends Ledger {
     }
     return { action: 'resume', id: saved.id };
   }
-  open(input: Instruction, estimate: unknown) {
+  open(input: Instruction, estimate: unknown, watchHead?: string) {
     this.heartbeat();
     migrate(this.db);
     const command = instruction.parse(input);
@@ -67,6 +70,7 @@ export class ShiftStore extends Ledger {
       const start = policy.startUtc ? Date.parse(policy.startUtc) : now;
       if (start > now + 86400000 || start + policy.runtimeMs <= now) throw new Error('outside scheduling window');
       const state = validateState({ id, policy, quote, start, last: now, due: start, status: 'active',
+        ...(watchHead ? { watchHead } : {}),
         polls: 0, failures: 0, polled: false, jobs: [] });
       this.record(state, 'scheduled');
       return state;
@@ -74,7 +78,8 @@ export class ShiftStore extends Ledger {
     const row = this.db.prepare('SELECT data FROM shifts WHERE id=? AND active=1').get(command.id);
     if (!row) throw new Error('no active shift');
     const state = validateState(JSON.parse(String(row['data'])));
-    if (state.id !== command.id || !['active', 'paused'].includes(state.status) || !isDeepStrictEqual(state.quote, quote)) {
+    if (state.id !== command.id || state.watchHead !== watchHead ||
+        !['active', 'paused'].includes(state.status) || !isDeepStrictEqual(state.quote, quote)) {
       throw new Error('shift identity drift');
     }
     const first = this.db.prepare(`SELECT seq,utc,event,task,fence,line FROM shift_events LEFT JOIN shift_lines USING(seq)
@@ -95,6 +100,13 @@ export class ShiftStore extends Ledger {
     this.db.exec('BEGIN IMMEDIATE');
     try {
       const fence = this.heartbeat();
+      if (stats?.observation) {
+        // Close the race with a pause or grant arriving while waiting for the write lock.
+        this.requireNoGrant(state.id);
+        if (this.pauseRequested(state.id) || Date.now() >= state.start + state.policy.runtimeMs) {
+          throw new Error('watch stopped');
+        }
+      }
       if (event === 'scheduled') {
         const epoch = state.policy.mode === 'scheduled' ? state.start : null;
         this.db.prepare('INSERT INTO shifts(id,active,data,epoch) VALUES(?,?,?,?)').run(state.id, active, data, epoch);

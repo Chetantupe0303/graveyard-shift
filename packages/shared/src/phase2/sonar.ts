@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
 // One pinned public repository, not an arbitrary URL or a caller-supplied branch.
@@ -112,7 +113,9 @@ export async function requireGate(analysisId: string) {
     .parse(await read('qualitygates/project_status', { analysisId }));
 }
 
-export async function discover() {
+// Monitoring may report a failing gate; repair discovery still requires OK
+// before reading any issues. Never turn an unknown gate into an observation.
+async function scan(observe: boolean) {
   z.object({ component: z.object({ key: z.literal(project), organization: z.literal(target.organization),
     qualifier: z.literal('TRK'), visibility: z.literal('public') }) })
     .parse(await read('components/show', { component: project, branch: 'main' }));
@@ -120,8 +123,11 @@ export async function discover() {
     .parse(await read('project_branches/list', { project })).branches.filter(b => b.isMain);
   if (branches.length !== 1 || branches[0]?.name !== 'main') throw new Error('wrong default branch');
   const analysisId = await latest();
-  await requireGate(analysisId);
+  const gate = z.object({ projectStatus: z.object({ status: z.enum(['OK', 'ERROR']) }) })
+    .parse(await read('qualitygates/project_status', { analysisId })).projectStatus.status;
+  if (!observe && gate !== 'OK') throw new Error('failed baseline gate');
   const seen = new Set<string>();
+  const fingerprints: string[] = [];
   const eligible: (Finding & { severity: 'MINOR' | 'INFO' })[] = [];
   let total: number | undefined;
   for (let p = 1; ; p++) {
@@ -135,6 +141,7 @@ export async function discover() {
     for (const row of issues) {
       if (seen.has(row.key)) throw new Error('duplicate finding');
       seen.add(row.key);
+      if (observe) fingerprints.push(createHash('sha256').update(JSON.stringify(row)).digest('hex'));
       if (row.component === `${project}:${source}` && row.status === 'OPEN' && row.type === 'CODE_SMELL'
         && row.rule === 'typescript:S1854' && (row.severity === 'MINOR' || row.severity === 'INFO') && row.line) {
         eligible.push({ path: source, key: row.key, rule: row.rule, line: row.line, severity: row.severity });
@@ -143,7 +150,18 @@ export async function discover() {
     if (seen.size === total) break;
   }
   if (await latest() !== analysisId) throw new Error('analysis changed');
+  return { analysisId, total, eligible, gate, fingerprints };
+}
+
+export async function discover() {
+  const { analysisId, total, eligible } = await scan(false);
   return { analysisId, total, eligible };
+}
+
+export async function observeFoundation() {
+  const { analysisId, total, eligible, gate, fingerprints } = await scan(true);
+  return { analysisId, total, gate, eligible: eligible.length,
+    issuesDigest: createHash('sha256').update(fingerprints.sort().join('')).digest('hex') };
 }
 
 export type Candidate = { pr: number; sha: string; branch: string; task: string; issue: string };

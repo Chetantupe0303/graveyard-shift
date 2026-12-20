@@ -13,11 +13,15 @@ const role = z.enum(['scout', 'risk', 'tirion', 'verifier', 'delivery']);
 export type Role = z.infer<typeof role>;
 const allowance = z.strictObject({ requests: count, tokens: count, costMicros: count });
 const ref = z.string().regex(/^shift_events:\d+$/);
+const receipt = z.string().regex(/^[\w-]{1,160}$/);
+const observation = z.strictObject({ analysisId: receipt, total: count, gate: z.enum(['OK', 'ERROR']), eligible: count,
+  issuesDigest: digest, poll: count, workflow: receipt, checkpoint: receipt, scoutMs: count, verifierMs: count,
+  change: z.enum(['baseline', 'stable', 'changed', 'regression', 'recovered']) });
 export const shifts = z.strictObject({ mode, shifts: z.array(z.strictObject({ id, status, scheduledUtc: utc, updatedUtc: utc })).max(100) });
 export const event = z.strictObject({ version: z.literal(1), seq: z.int().positive(), utc, shiftId: id, mode,
   type: label, status, fence: count, taskId: digest.nullable(), runId: id.nullable(), attempt: count.nullable(),
   correlationId: z.string().regex(/^[a-f0-9-]{36}:\d+$/), agent: z.union([role, z.literal('coordinator')]),
-  step: label, durationMs: count.nullable(), poll: z.strictObject({ eligible: count, skipped: count }).nullable(),
+  step: label, durationMs: count.nullable(), poll: z.strictObject({ eligible: count, skipped: count, observation: observation.optional() }).nullable(),
   stage: label.nullable(), queueDepth: count, evidence: ref,
 }).refine(e => e.correlationId === `${e.shiftId}:${e.seq}` && e.evidence === `shift_events:${e.seq}`);
 export type Entry = z.infer<typeof event>;
@@ -29,10 +33,12 @@ const metrics = z.strictObject({ queueDepth: count, locallyVerified: count, fail
   verificationLatencyMs: z.array(count.nullable()), verificationFailures: count });
 const repository = z.string().regex(/^[\w-]+\/[\w.-]+$/);
 const report = z.strictObject({ id, mode, status, pauseRequested: z.boolean(), scheduledUtc: utc, startedUtc: utc.nullable(),
-  endedUtc: utc.nullable(), observedThroughUtc: utc, runtimeMs: count, repository, base: sha, tasks: z.array(task).max(100),
+  endedUtc: utc.nullable(), observedThroughUtc: utc.nullable(), runtimeMs: count, repository, base: sha, tasks: z.array(task).max(100),
   metrics, issuesAdmitted: count, skipped: z.array(digest), blocked: z.array(digest), remainingDebt: z.array(digest),
   verificationFailures: z.array(ref), pullRequestsCreated: z.array(z.never()), qualityGate: z.null(), verifiedDeliveries: z.literal(0),
   estimatedMinutesSaved: count.nullable(), measuredCostMicros: count.nullable(), measuredTokens: count.nullable(),
+  watch: z.strictObject({ coordinator: sha, latest: observation.nullable(), completed: count, unconfirmed: count,
+    longestObservedSpanMs: count, cleanExit: z.boolean(), regressions: count, failedGates: count, changed: count }).optional(),
   reserved: allowance, evidence: z.string() });
 export const watch = z.strictObject({ report, events: z.array(event).min(1).max(25000), failures: count, due: count.max(8_640_000_000_000_000),
   policy: z.strictObject({ repository, base: sha, mode: z.enum(['once', 'continuous', 'scheduled']), startUtc: utc.optional(),

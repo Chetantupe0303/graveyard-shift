@@ -6,6 +6,8 @@ NightGuard coordinates Scout, Risk, Tirion, Verifier and Delivery through Future
 
 **Local dashboard and verification:** [Phase 7 console](docs/PHASE_7.md) · [Phase 8 local tests and remaining gates](docs/PHASE_8.md). No unattended qualification or current candidate verification is claimed. The foundation was developed using Tirion. See [implementation plan](docs/IMPLEMENTATION_PLAN.md), [event checklist](docs/HACKATHON_COMPLIANCE.md) and [security policy](SECURITY.md).
 
+**[Read-only Omega watch](docs/PHASE_9.md)** is a separate zero-budget path. It monitors the pinned main branch and records observations, not repairs. Original project code is [MIT licensed](LICENSE); dependencies retain their own licenses and notices.
+
 ## Run locally in Windows PowerShell
 
 1. Open PowerShell in the feature checkout containing `apps/dashboard` and `scripts/phase6.mjs`. On the original development machine:

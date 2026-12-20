@@ -58,7 +58,7 @@ export function Summary({ data }: { data: Watch }) {
     <div className="safety-strip"><strong>{policy.mode} · {human(r.status)}{r.pauseRequested ? ' · pause requested' : ''}</strong><span>Lease · {m.worker}</span><span>Hosted gate · {r.qualityGate ?? 'Not recorded'}</span><span>Measured cost · {r.measuredCostMicros ?? 'Unknown'}</span></div>
     <details><summary>Metric definitions &amp; scheduler details</summary><Facts rows={[[ 'Scheduled UTC', stamp(r.scheduledUtc)], ['Verified deliveries', r.verifiedDeliveries],
       ['Measured cost (µunits)', r.measuredCostMicros], ['Observed through', stamp(r.observedThroughUtc)]]}/>
-    <p>Observed time excludes pause and restart gaps. Bars compare recorded runtime and polls to configured limits, not expected completion. Latest eligible is the last worker intake, not all Sonar issues. Admitted is the number of distinct tasks. Pending includes queued and in-flight work. Returned tasks include approval, blocked and rejected outcomes. Recoveries count resumes after interruption, not planned pauses.</p></details>
+    <p>Observed time excludes pause and restart gaps. For a watch, only the longest continuous span between confirmed readings counts. Bars compare recorded runtime and polls to configured limits, not expected completion. Latest eligible is the last worker intake, not all Sonar issues. Admitted is the number of distinct tasks. Pending includes queued and in-flight work. Returned tasks include approval, blocked and rejected outcomes. Recoveries count resumes after interruption, not planned pauses.</p></details>
   </section>;
 }
 function download(data: Watch, journal: boolean) {
@@ -74,16 +74,21 @@ export function Briefing({ data }: { data: Watch }) {
   const m = r.metrics;
   return <><section className="panel briefing"><small>{r.endedUtc ? 'SHIFT CLOSED' : 'INTERIM REPORT'} · {r.mode} journal</small>
     <h2>Good morning.</h2><p>{r.repository} · {r.base}</p>
-    <h3>{r.issuesAdmitted} admitted · {m.locallyVerified} locally verified · {r.remainingDebt.length} unresolved</h3>
+    {r.watch ? <><h3>Read-only Omega watch · {r.watch.completed} completed · {r.watch.unconfirmed} unconfirmed</h3>
+      <p>Last confirmed main gate: {r.watch.latest?.gate ?? 'Unknown'} · {r.watch.latest?.total ?? 'Unknown'} unresolved.
+        {' '}{r.watch.regressions} regressions · {r.watch.failedGates} failed gate observations.</p>
+      <p>Longest observed interval: {elapsed(r.watch.longestObservedSpanMs)}. No model calls, repairs or remote writes.</p></> :
+      <h3>{r.issuesAdmitted} admitted · {m.locallyVerified} locally verified · {r.remainingDebt.length} unresolved</h3>}
     <p>{m.verificationFailures} failed verifications. {m.failedTasks} blocked tasks. {r.skipped.length} skipped. {m.recoveries} interrupted runs resumed.</p>
-    <Hint>{r.pullRequestsCreated.length} pull requests created. No hosted gate recorded. A local repair still needs human review.</Hint>
+    {!r.watch && <Hint>{r.pullRequestsCreated.length} pull requests created. No hosted gate recorded. A local repair still needs human review.</Hint>}
     <Facts rows={[[ 'Shift', r.id], ['Scheduled', stamp(r.scheduledUtc)], ['Started', stamp(r.startedUtc)], ['Ended', stamp(r.endedUtc)],
       ['Observed runtime', elapsed(r.runtimeMs)], ['Latest eligible / skipped at admission', `${m.latestEligible ?? 'Unknown'} / ${m.skippedAtAdmission ?? 'Unknown'}`],
       ['Polls / idle', `${m.polls} / ${m.idlePolls}`], ['Verifier failures', r.verificationFailures.join(', ') || 'None recorded'],
       ['Measured cost (µunits)', r.measuredCostMicros], ['Measured tokens', r.measuredTokens], ['Estimated minutes saved', r.estimatedMinutesSaved]]}/>
     <h3>Decisions & remaining debt</h3>
     {r.tasks.map(t => <p key={t.taskId}><code>{short(t.issue)}</code> · {human(t.state)} · {t.decision ?? 'Unresolved'}</p>)}
-    {!r.tasks.length && <p>No admitted tasks. Repository-wide debt is unknown.</p>}
+    {r.watch ? <p>Review changes and gaps in the journal. Monitoring never admits repair tasks.</p> :
+      !r.tasks.length && <p>No admitted tasks. Repository-wide debt is unknown.</p>}
     <div className="actions"><button onClick={() => download(data, false)}><Download/>Report JSON</button><button onClick={() => download(data, true)}><Download/>Events JSONL</button></div>
     <small>Private exports · review before sharing</small>
   </section><Log events={data.events}/></>;

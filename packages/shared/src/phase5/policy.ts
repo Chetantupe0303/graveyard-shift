@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { GitHubQuotaError, identifier, source, target } from '../phase2/sonar.js';
+import { GitHubQuotaError, identifier, revision, source, target } from '../phase2/sonar.js';
 import { digest, scope } from '../phase3/contracts.js';
 
 // The schedule cannot supply a worker, command, model, URL, credentials or approval.
@@ -31,7 +31,18 @@ export const status = z.enum(['active', 'paused', 'drained', 'deadline', 'poll_l
   'requests', 'tokens', 'costMicros', 'circuit_open', 'blocked']);
 // A safe integer alone can exceed the ECMAScript Date time-value range.
 const epochMs = z.int().nonnegative().max(8_640_000_000_000_000);
+const count = z.int().min(0).max(1000);
+export const reading = z.strictObject({ analysisId: identifier, total: count, gate: z.enum(['OK', 'ERROR']),
+  eligible: count, issuesDigest: digest });
+const receipt = z.string().regex(/^[\w-]{1,160}$/);
+export const observation = reading.extend({ poll: positive, workflow: receipt, checkpoint: receipt,
+  scoutMs: units, verifierMs: units, change: z.enum(['baseline', 'stable', 'changed', 'regression', 'recovered']) });
+export type Observation = z.infer<typeof observation>;
+export function zero(value: Allowance) {
+  return value.requests === 0 && value.tokens === 0 && value.costMicros === 0;
+}
 export const shiftState = z.strictObject({ id: z.uuidv4(), policy: schedule, quote: allowance, status,
+  watchHead: revision.optional(), lastWatch: observation.optional(),
   start: epochMs, last: epochMs, due: epochMs, polls: units, failures: units,
   polled: z.boolean(), jobs: z.array(job).max(100) });
 export type Shift = z.infer<typeof shiftState>;
@@ -44,7 +55,11 @@ export function exhausted(shift: Shift, extra = 0) {
 }
 export function validateState(input: unknown) {
   const shift = shiftState.parse(input);
-  const { jobs, policy } = shift;
+  const { jobs, policy, watchHead, lastWatch } = shift;
+  if ((watchHead && (jobs.length || !zero(policy.budget) || !zero(shift.quote))) ||
+      (lastWatch && (!watchHead || lastWatch.poll > shift.polls || lastWatch.eligible > lastWatch.total))) {
+    throw new Error('invalid observation state');
+  }
   if (new Set(jobs.map(item => item.taskId)).size !== jobs.length || jobs.length > policy.maxTasks ||
       jobs.filter(item => item.state === 'inflight').length > 1 || shift.polls > policy.maxPolls || exhausted(shift) ||
       jobs.some(item => item.taskId !== identify(item.key) || item.attempts > policy.maxAttempts ||

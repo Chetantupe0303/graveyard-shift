@@ -1,8 +1,21 @@
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { observations } from './observations.js';
 import type { snapshot } from './journal.js';
 
 const utc = (ms: number) => new Date(ms).toISOString();
-export function morning({ state, events, mode, healthy, heartbeat, pauseRequested }: ReturnType<typeof snapshot>) {
+function surveillance(data: ReturnType<typeof snapshot>) {
+  const { state, events } = data;
+  const readings = events.flatMap(e => e.poll?.observation ? [e.poll.observation] : []);
+  if (!isDeepStrictEqual(readings.at(-1), state.lastWatch)) throw new Error('watch receipt mismatch');
+  if (!state.watchHead) return {};
+  return { watch: { coordinator: state.watchHead, ...observations(data), latest: state.lastWatch ?? null,
+    regressions: readings.filter(r => r.change === 'regression').length,
+    failedGates: readings.filter(r => r.gate === 'ERROR').length,
+    changed: readings.filter(r => r.change === 'changed').length } };
+}
+export function morning(data: ReturnType<typeof snapshot>) {
+  const { state, events, mode, healthy, heartbeat, pauseRequested } = data;
   const { id, jobs, policy, status } = state;
   const terminal = status !== 'active' && status !== 'paused';
   const end = terminal ? state.last : null;
@@ -50,8 +63,12 @@ export function morning({ state, events, mode, healthy, heartbeat, pauseRequeste
     runId: job.runId ?? null, decision: job.state === 'approval' ? 'review plan or risk' :
       job.state === 'publication_required' ? 'review local repair; publication requires separate approval' :
       job.state === 'blocked' ? 'investigate; do not replay' : null }));
-  return { id, mode, status, pauseRequested, scheduledUtc: utc(state.start), startedUtc: started?.utc ?? null,
-    endedUtc: end === null ? null : utc(end), observedThroughUtc: utc(lastObserved), runtimeMs,
+  const summary = surveillance(data);
+  // A watch earns only its longest uninterrupted span between confirmed receipts.
+  // Scheduler activity, including the final wait until the deadline, is not evidence.
+  const observedThroughUtc = summary.watch ? events.findLast(event => event.poll?.observation)?.utc ?? null : utc(lastObserved);
+  return { ...summary, id, mode, status, pauseRequested, scheduledUtc: utc(state.start), startedUtc: started?.utc ?? null,
+    endedUtc: end === null ? null : utc(end), observedThroughUtc, runtimeMs: summary.watch?.longestObservedSpanMs ?? runtimeMs,
     repository: policy.repository, base: policy.base, tasks, metrics,
     issuesAdmitted: tasks.length, skipped: skipped.map(job => job.taskId), blocked: blocked.map(job => job.taskId),
     remainingDebt: tasks.map(task => task.issue), verificationFailures: verificationFailures.map(event => event.evidence),
@@ -69,7 +86,7 @@ export function markdown(report: Report) {
   return [`# NightGuard morning report · ${report.status}`, '', `**${label}** · \`${report.id}\``, '',
     `Repository: \`${report.repository}\` at \`${report.base}\``,
     `- UTC: ${report.startedUtc ?? 'not started'} → ${report.endedUtc ?? 'not ended'} (scheduled ${report.scheduledUtc})`,
-    `- Observed runtime: ${report.runtimeMs} ms excluding gaps; through ${report.observedThroughUtc}`,
+    `- Observed runtime: ${report.runtimeMs} ms excluding gaps; through ${report.observedThroughUtc ?? 'not observed'}`,
     `- Worker: ${m.worker}; pause requested: ${report.pauseRequested ? 'yes' : 'no'}`,
     `- Polls: ${m.polls} (${m.idlePolls} idle); retries: ${m.retries}; backoffs: ${m.backoffs}`,
     `- Interrupted runs resumed: ${m.recoveries}; planned resumes: ${m.resumed}`,
@@ -77,7 +94,13 @@ export function markdown(report: Report) {
     `- Admitted: ${report.issuesAdmitted}; queue: ${m.queueDepth}; blocked: ${m.failedTasks}; skipped: ${report.skipped.length}`,
     `- Locally repaired and verified: ${m.locallyVerified}; verification failures: ${m.verificationFailures}`,
     `- Verifier latency (ms): ${m.verificationLatencyMs.join(', ') || 'not observed'}`,
-    '- PRs created: 0; hosted quality gate: not observed; verified deliveries: 0.',
+    ...(report.watch ? [
+      `- Read-only Omega watch at \`${report.watch.coordinator}\`: scout → verifier. No model calls, repairs or remote writes.`,
+      `- Completed: ${report.watch.completed}; unconfirmed: ${report.watch.unconfirmed}; longest continuous observation: ${report.watch.longestObservedSpanMs} ms.`,
+      `- Last confirmed main gate: ${report.watch.latest?.gate ?? 'unknown'}; unresolved: ${report.watch.latest?.total ?? 'unknown'}.`,
+      `- Regressions: ${report.watch.regressions}; changed snapshots: ${report.watch.changed}; failed gate observations: ${report.watch.failedGates}.`,
+      '- Review changes, failed gates and any unconfirmed intervals in the journal. No repair or qualification inferred.',
+    ] : ['- PRs created: 0; hosted quality gate: not observed; verified deliveries: 0.']),
     '- Measured cost and tokens: unavailable. Estimated effort saved: unavailable.',
     `- Reserved (not spent): ${report.reserved.requests} requests, ${report.reserved.tokens} tokens, ${report.reserved.costMicros} cost microunits.`,
     '', '## Remaining debt and decisions', '',

@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { digest, frame, roles } from '../phase3/contracts.js';
-import { status, type Shift } from '../phase5/policy.js';
+import { observation, status, type Shift } from '../phase5/policy.js';
 
 export const eventType = z.enum([...status.options, 'scheduled', 'resumed', 'poll', 'backoff', 'idle',
   'queued', 'reserved', 'inspect', 'approval', 'publication_required', 'rejected', 'role']);
@@ -13,7 +13,8 @@ export const activity = z.strictObject({ role: z.enum(roles), step: z.enum(['dis
   runId: z.uuidv4(), taskId: digest, durationMs: ms });
 export type Activity = z.infer<typeof activity>;
 export const activitySink = new AsyncLocalStorage<(entry: Activity) => void>();
-const pollStats = z.strictObject({ eligible: z.int().min(0).max(1000), skipped: z.int().min(0).max(1000) });
+const pollStats = z.strictObject({ eligible: z.int().min(0).max(1000), skipped: z.int().min(0).max(1000),
+  observation: observation.optional() });
 export type PollStats = z.infer<typeof pollStats>;
 export const line = z.strictObject({
   version: z.literal(1), seq: z.int().positive(), utc: z.iso.datetime(), shiftId: z.uuidv4(),

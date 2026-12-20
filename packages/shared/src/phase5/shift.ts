@@ -1,5 +1,5 @@
 import { withReadSignal } from '../phase2/sonar.js';
-import { batch, cooldown, exhausted, identify, outcome, type Allowance, type Job, type Shift } from './policy.js';
+import { batch, cooldown, exhausted, identify, observation, outcome, type Allowance, type Job, type Observation, type Shift } from './policy.js';
 import { activitySink, type Mode } from '../phase6/events.js';
 import { ShiftStore, type Instruction } from './store.js';
 
@@ -12,6 +12,13 @@ export interface Worker {
   work(key: string, signal: AbortSignal): Promise<unknown>;
   inspect(key: string, signal: AbortSignal): Promise<unknown>;
 }
+// A watch has no task or repair callbacks, including on resume.
+export interface Observer {
+  readonly watchHead: string;
+  readonly quote: Allowance;
+  observe(poll: number, previous: Observation | undefined, signal: AbortSignal, end: number): Promise<Observation>;
+}
+type Runner = Worker | Observer;
 function wait(ms: number, signal: AbortSignal) {
   return new Promise<void>(resolve => {
     const done = () => { clearTimeout(timer); signal.removeEventListener('abort', done); resolve(); };
@@ -30,12 +37,28 @@ function defer(store: ShiftStore, state: Shift, error: unknown) {
   state.due = due;
   store.record(state, 'backoff');
 }
-async function poll(store: ShiftStore, state: Shift, worker: Worker, signal: AbortSignal) {
+async function poll(store: ShiftStore, state: Shift, worker: Runner, signal: AbortSignal) {
   state.polls++;
   // A prior successful read must not certify an interrupted or failed final poll.
   state.polled = false;
   state.due = Date.now() + state.policy.pollMs;
   store.record(state, 'poll');
+  if ('watchHead' in worker) {
+    const end = state.start + state.policy.runtimeMs;
+    const stopped = () => signal.aborted || store.pauseRequested(state.id) || Date.now() >= end;
+    try {
+      const result = observation.parse(await worker.observe(state.polls, state.lastWatch, signal, end));
+      if (result.poll !== state.polls || result.eligible > result.total) throw new Error('wrong observation');
+      if (stopped()) return;
+      const next = { ...state, lastWatch: result, polled: true, failures: 0, due: Date.now() + state.policy.pollMs };
+      store.record(next, 'idle', undefined, undefined,
+        { eligible: result.eligible, skipped: result.eligible, observation: result });
+      Object.assign(state, next);
+    } catch (error) {
+      if (!stopped()) defer(store, state, error);
+    }
+    return;
+  }
   let rows;
   try {
     const [job] = state.jobs;
@@ -105,7 +128,7 @@ async function dispatch(store: ShiftStore, state: Shift, job: Job, worker: Worke
   if (result.state === 'blocked') finish(store, state, 'blocked');
 }
 
-async function drain(store: ShiftStore, state: Shift, worker: Worker, signal: AbortSignal, end: number) {
+async function drain(store: ShiftStore, state: Shift, worker: Runner, signal: AbortSignal, end: number) {
   const { policy } = state;
   while (state.status === 'active') {
     const now = Date.now();
@@ -114,20 +137,20 @@ async function drain(store: ShiftStore, state: Shift, worker: Worker, signal: Ab
     const next = state.jobs.find(item => item.state === 'inflight') ?? state.jobs.find(item => item.state === 'queued');
     if (!next) {
       if (policy.mode === 'once' && state.polled) return finish(store, state, 'drained');
-      if (state.jobs.length >= policy.maxTasks && !(worker.observeAfterRepair && policy.maxTasks === 1 &&
+      if (state.jobs.length >= policy.maxTasks && !('work' in worker && worker.observeAfterRepair && policy.maxTasks === 1 &&
           policy.mode !== 'once' && state.jobs[0]?.state === 'publication_required')) {
         return finish(store, state, 'task_limit');
       }
       if (state.polls >= policy.maxPolls) return finish(store, state, 'poll_limit');
     }
     if (state.due > now) await wait(Math.min(state.due, end) - now, signal);
-    else if (next) await dispatch(store, state, next, worker, signal);
+    else if (next && 'work' in worker) await dispatch(store, state, next, worker, signal);
     else await poll(store, state, worker, signal);
   }
 }
 
 // Bind any operator capability under the same lease as admission, never from JSON.
-export async function runShift(command: Instruction, source: Worker | ((store: ShiftStore) => Worker),
+export async function runShift(command: Instruction, source: Worker | ((store: ShiftStore) => Runner),
   external?: AbortSignal, mode: Mode = 'simulated') {
   const store = new ShiftStore(typeof source === 'function' ? 300000 : 60000, mode);
   const stop = new AbortController();
@@ -138,7 +161,8 @@ export async function runShift(command: Instruction, source: Worker | ((store: S
   try {
     store.acquire();
     const worker = typeof source === 'function' ? source(store) : source;
-    const state = store.open(typeof source === 'function' ? store.restart(command) : command, worker.quote);
+    const state = store.open(typeof source === 'function' ? store.restart(command) : command, worker.quote,
+      'watchHead' in worker ? worker.watchHead : undefined);
     const end = state.start + state.policy.runtimeMs;
     process.once('SIGTERM', shutdown);
     process.once('SIGINT', shutdown);
@@ -155,7 +179,7 @@ export async function runShift(command: Instruction, source: Worker | ((store: S
     deadline = setTimeout(shutdown, pending ? 60000 : Math.max(0, remaining));
     await activitySink.run(entry => store.record(state, 'role', entry.taskId, entry),
       () => withReadSignal(signal, async () => {
-        if (pending && !signal.aborted && !store.pauseRequested(state.id)) {
+        if (pending && 'work' in worker && !signal.aborted && !store.pauseRequested(state.id)) {
           await dispatch(store, state, pending, worker, signal);
         }
         await drain(store, state, worker, signal, end);
