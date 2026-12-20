@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { verifyBase } from '../phase2/github.js';
-import { discover, identifier } from '../phase2/sonar.js';
+import { discover, identifier, withReadGuard } from '../phase2/sonar.js';
 import { approvePlan, inspectTask, start } from '../phase3/workflow.js';
 import { independentReview } from '../phase3/roles.js';
 import type { Frame } from '../phase3/contracts.js';
@@ -75,11 +75,15 @@ export function runMonitor(input: Instruction, external?: AbortSignal, mode: 'li
       quote, poll: pollSelected,
       async observeAfterRepair(job, signal) {
         if (job.taskId !== plan.taskId || job.key !== selected.issue || job.runId !== runId ||
-            job.attempts !== 1 || job.state !== 'publication_required' || Date.now() >= grant.expires || !completed()) {
+            job.attempts !== 1 || job.state !== 'publication_required') {
           throw new Error('handoff drift');
         }
-        const rows = await pollSelected(signal);
-        if (Date.now() >= grant.expires || !completed()) throw new Error('grant drift');
+        const check = () => {
+          if (Date.now() >= grant.expires || !completed()) throw new Error('grant drift');
+        };
+        check();
+        const rows = await withReadGuard(check, () => pollSelected(signal));
+        check();
         return rows;
       },
       async work(key, signal) {

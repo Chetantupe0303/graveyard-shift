@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { source, type Finding } from '../../packages/shared/src/phase2/sonar.js';
+import { boundedFetch, source, target, type Finding } from '../../packages/shared/src/phase2/sonar.js';
 import { identity } from '../../packages/shared/src/phase2/local.js';
 import { propose, workerFingerprint, type Event, type RepairGuard } from '../../packages/shared/src/phase2/worker.js';
 import { inspectTask, start } from '../../packages/shared/src/phase3/workflow.js';
@@ -130,6 +130,40 @@ it.each(['complete', 'revoked', 'changed'])('restricts observation after a %s ha
     expect(io.repair).toHaveBeenCalledOnce();
     expect(io.verifyDraft).not.toHaveBeenCalled();
   } finally { polls.mockRestore(); }
+}, 30000);
+
+it.each(['revoked', 'expired'])('stops before the next GET when a grant is %s mid-observation', async scenario => {
+  const continuous = { ...policy, mode: 'continuous' as const, maxPolls: 2, pollMs: 1000 };
+  const expiresUtc = due();
+  const fingerprint = await preauthorize({ ...request(), expiresUtc, policy: continuous }, approve);
+  const fetch = vi.fn(() => Promise.resolve(Response.json({})));
+  vi.stubGlobal('fetch', fetch);
+  const clock = vi.spyOn(Date, 'now');
+  const polls = vi.spyOn(monitor, 'poll').mockResolvedValueOnce([finding]).mockImplementationOnce(async () => {
+    await boundedFetch(`https://api.github.com/repos/${target.owner}/${target.repo}`);
+    if (scenario === 'revoked') revoke(id, fingerprint);
+    else clock.mockReturnValue(Date.parse(expiresUtc));
+    try {
+      await boundedFetch('https://sonarcloud.io/api/components/show');
+    } finally {
+      // Advance only the request boundary, not the separate SQLite lease clock.
+      clock.mockRestore();
+    }
+    return [];
+  });
+  try {
+    const state = await runMonitor({ ...command(), policy: continuous });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(state).toMatchObject({ status: 'blocked', polls: 2, polled: false,
+      jobs: [{ runId, attempts: 1, state: 'publication_required' }] });
+    expect(calls).toBe(3);
+    expect(record()?.['requests']).toBe(3);
+    expect(io.verifyDraft).not.toHaveBeenCalled();
+  } finally {
+    clock.mockRestore();
+    polls.mockRestore();
+    vi.unstubAllGlobals();
+  }
 }, 30000);
 
 it('does not observe or redispatch a handed-off job when resuming after grant expiry', async () => {

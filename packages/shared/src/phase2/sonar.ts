@@ -43,6 +43,13 @@ export function withReadSignal<T>(signal: AbortSignal, read: () => Promise<T>) {
   return readContext.run(signal, read);
 }
 
+// One observation can span several GitHub and Sonar reads. Recheck its
+// authority at each dispatch without replacing the enclosing shift signal.
+const readGuard = new AsyncLocalStorage<() => void>();
+export function withReadGuard<T>(check: () => void, read: () => Promise<T>) {
+  return readGuard.run(check, read);
+}
+
 // Fixed hosts, no credentials, no redirects. Bound the decoded body even for chunked responses.
 export async function boundedFetch(url: string | URL | Request, init?: RequestInit): Promise<Response> {
   const href = new URL(url instanceof Request ? url.url : url);
@@ -58,6 +65,7 @@ export async function boundedFetch(url: string | URL | Request, init?: RequestIn
   // Never forward arbitrary headers, cookies or bodies, even from a configured client.
   const outer = readContext.getStore();
   outer?.throwIfAborted();
+  readGuard.getStore()?.();
   const timeout = AbortSignal.timeout(15000);
   const response = await fetch(href, { redirect: 'error', signal: outer ? AbortSignal.any([outer, timeout]) : timeout,
     headers: { 'user-agent': 'NightGuard-Phase2', accept: 'application/json' } });

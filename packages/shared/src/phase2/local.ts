@@ -26,11 +26,12 @@ export function git(cwd: string, ...args: string[]) {
   return run(cwd, 'git', args).trimEnd();
 }
 
-// Product PR #2 has three pinned commits. A single successor must be named
+// Product PR #2 has four pinned commits. A single successor must be named
 // separately by the trusted operator grant, never by the shift schedule.
 const product = 'ea22d7374cefd28efbe042efa959e485b0614139';
 const reviewed = '5e28266d73a7b539377b6b2bfdb8c3c26f2c914f';
 const coordinator = '462bbba4688f98248d052d001b6fc65be08e9f61';
+const continuity = 'df30cc2172fee5d2718ffb5c6836efa6e18f141c';
 
 function requireProductChild(commit: string, parent: string) {
   // Read real commit headers, not ancestry rewritten by local grafts.
@@ -61,7 +62,9 @@ export function checkCoordinator(approved?: string) {
   if (head === reviewed) return;
   if (!approved) throw new Error('unexpected product checkout');
   requireProductChild(coordinator, reviewed);
-  if (head !== coordinator) requireProductChild(head, coordinator);
+  if (head === coordinator) return;
+  requireProductChild(continuity, coordinator);
+  if (head !== continuity) requireProductChild(head, continuity);
 }
 
 export function prepare(finding: Finding, reserve?: () => void, approved?: string) {
