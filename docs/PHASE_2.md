@@ -1,0 +1,120 @@
+# Phase 2 — one finding, one reviewed draft
+
+## Phase 2 accepted — December 18, 2026
+
+[Acceptance record for draft #1](evidence/phase-2-s7773.md): the owner verified the successful task’s project and exact SCM revision in signed-in SonarScanner Context. The automated PR evidence independently matches that project and revision, the passing gate and fixed issue. The CE API lookup did not succeed; `awaiting_ce_task` remains the automated result. This decision grants neither unattended verification nor Phase 3 authorization.
+
+## Evidence before owner confirmation — December 18, 2026, 09:22 UTC
+
+**Draft #1 published, public candidate checks passed, task context then outstanding.** No merge or product publication. Do not repeat the worker, seed, push or draft creation. Keep the original checkout, `feature/phase-2`, both demo worktrees and all private reservations intact.
+
+- After GitHub’s reset, approved Omega run `e60ce23b-f2f3-4f13-bd0a-8f6623f834ee` (06:17:20–06:17:41 UTC) matched the same open MINOR `typescript:S7773` issue `AaKHruFeZKCMO6fSfIu6` before and after repair. The final reserved attempt used the saved `chatgpt` profile. The restricted Tirion probe and proposal both succeeded (4,924 and 5,250 ms). The broker admitted a single replacement on line 10 of `packages/shared/src/index.ts`: `isFinite(next)` → `Number.isFinite(next)`. It ran the demo coverage checks and emitted `approval_required`. No retries remain.
+- Independent review: `git diff --stat`, `git diff --check` and the seed-to-working-tree diff showed one replacement in the allowed file. `next` is numeric; the safe-integer and overflow checks remain. After approval, `git commit` created `4141497ab6b1b51c90112660aca46f7a4712630a` on the isolated repair branch with parent `1262e69cd1d91eb08bed37e933631ddc290c3cf0`. `verifyDemoCommit` retested the exact commit and matched the private receipt (LF source SHA-256 `755797041e4361edcef8de21f3d167f5441b14e20960faeedbf7848a895efc08`). Reconciled the existing draft, then `git push origin HEAD:refs/heads/demo/s7773` fast-forwarded it. `git ls-remote` confirmed the branch and `refs/pull/1/head` at the candidate and `main` still at `6a5c9dcac4f188cd5692337a8c8efd83dd784aff`.
+- Public observation `43109e1a-b6ea-4747-b142-5e474c2f8637` (09:15:19–09:15:28 UTC) validated the local receipt, same-repository draft, two commits, protected base, [Actions run 50239446575](https://github.com/Chetantupe0303/nightguard-demo/actions/runs/50239446575), successful Foundation `154948246048`, gate job `154948339134` and Sonar app `154948726240` checks for that SHA. [PR analysis](https://sonarcloud.io/dashboard?id=Chetantupe0303_nightguard-demo&pullRequest=1) at 06:23:01 UTC was inside the gate job window (06:22:43–06:23:41 UTC). Gate `OK`, same issue explicitly `FIXED`, analysis and draft stable on re-read. Source: project Octokit and Sonar HTTP adapters, not `gh` or MCP.
+- **Historical API limitation, not an automated pass.** `observe` ended `awaiting_ce_task`, not `verified_draft`. The owner then reported Background Tasks ID `AaKH0elwG_bjEZKWtaxm`, Success, submitted 06:23:30 UTC and finished 06:23:32 UTC (11:53:30–11:53:32 IST). Those times fall inside the gate job window but do not establish a revision. At 09:22:08 UTC the existing Sonar adapter’s unauthenticated `GET /api/ce/task?id=AaKH0elwG_bjEZKWtaxm` returned HTTP 404. No task or analysis ID was returned, so no analysis-specific gate could be queried. No prior operations were replayed. The owner will check the exact ID and available fields in the signed-in view. Require a successful REPORT task bound to `Chetantupe0303_nightguard-demo`, PR `1` and revision `4141497ab6b1b51c90112660aca46f7a4712630a` with its analysis ID and gate. Neither job IDs, scan time, nor the main analysis ID establish that link. If the API omits the binding or requires credentials, remain blocked pending a separately approved scanner-side evidence path. Do not share credentials, raw logs or private receipts. No CI changes authorized.
+
+From `.worktrees/phase-2`, the exact read-only observation was:
+
+```powershell
+node scripts/phase2.mjs demo observe 1 1262e69cd1d91eb08bed37e933631ddc290c3cf0 AaKHruFeZKCMO6fSfIu6 4141497ab6b1b51c90112660aca46f7a4712630a
+```
+
+For the separate automated verification path only, replace `observe` with `verify` and append the real CE task ID as the last argument. Do not substitute a GitHub job ID. Review the [remaining schedule](ACCELERATED_EXECUTION.md) before planning another phase.
+
+## Earlier checkpoints — S7773, December 18, 2026 UTC (historical)
+
+**Not accepted yet.** The separate `Chetantupe0303/nightguard-demo` repository is provisioned. Its protected `main` is `6a5c9dcac4f188cd5692337a8c8efd83dd784aff`, organization `chetantupe0303`, project `Chetantupe0303_nightguard-demo`. The [main analysis](https://sonarcloud.io/dashboard?id=Chetantupe0303_nightguard-demo&branch=main) had no open issues. S1854 is inactive on the 256-rule TypeScript core profile, rated MAJOR, and its upstream implementation ignores zero initializers. The demonstration is explicitly controlled, not a naturally occurring production defect. Only `packages/shared/src/index.ts` line 10 differs on local `demo/s7773`: an additional finite-number guard using global `isFinite(next)`. Never merge the example into product main or relax protection.
+
+- `node --test --experimental-test-coverage --test-coverage-lines=90 --test-coverage-functions=90 --test-coverage-branches=90 tests/order-total.test.mjs` (demo): three passed, 100% reported across lines, branches and functions. Git warned about future CRLF conversion. The verifier preserves checkout line endings and independently compares LF Git blobs.
+- `pnpm.cmd check` (feature): typecheck, zero-warning lint, 136 tests in eight files, build passed after correcting a test-only type import lint failure. Statements 98.47%, branches 96.80%, functions 97.26%, lines 100%. Public observation tests reject stale, drifting, red, skipped or incomplete evidence and cannot produce final acceptance. The retry tests cover separate reservation, mismatched history, non-regular files, hard links and oversized evidence. New failure tests cover redaction and allowlisted `result-json` categories and model-step counts (Tirion bundled `automate/headless-internals.md` and `troubleshooting/providers.md`). This cannot reconstruct the discarded worker response. Deterministic tests include failure paths and a simulated two-commit draft; they are **not** live candidate proof.
+- `node scripts/phase2.mjs demo preflight` (feature): real Omega run `4a4db72b-4dab-4135-98d2-62e107f5766a`, 05:32:50–05:32:53 UTC, matched main analysis `7064e18a-2cde-4c99-be4c-37d9af9b0c84`, gate OK, profile `AaKDPN71q-svyiwRMfen`, `typescript:S7773` active MINOR, no matching remote branch or prior draft **at that observation**. `awaiting_seed_approval` does not signify a finding. No plan upgrade or gate change.
+
+### Publication checkpoint
+
+Owner-approved seed only: `git commit` on `demo/s7773` recorded one insertion and one deletion in the permitted source file. `git push origin HEAD:refs/heads/demo/s7773` created that branch. `git ls-remote origin refs/heads/main refs/heads/demo/s7773` confirmed `1262e69cd1d91eb08bed37e933631ddc290c3cf0` and unchanged main `6a5c9dcac4f188cd5692337a8c8efd83dd784aff`. Do not repeat either operation. The live adapter subsequently confirmed same-repository draft **#1**, base `main`, branch `demo/s7773`, head `1262e69cd1d91eb08bed37e933631ddc290c3cf0`. No repair commit, repair push, product commit, merge or Phase 3 authorization.
+
+### Blocked at Tirion probe — December 18, 05:48 UTC
+
+- `demo repair` run `b152e1ef-5ae6-46c5-94fb-d9fc40769601` stopped at `access_denied`. The separately authorized `demo retry` run `dd321a0e-62ae-474f-8544-60349fe0303b` rechecked main (same analysis ID, gate OK), the exact draft head (gate ERROR) and one open MINOR `typescript:S7773` code smell, `AaKHruFeZKCMO6fSfIu6`, in `packages/shared/src/index.ts:10`. This is a genuine seed finding, not a candidate pass.
+- The retry outside the outer sandbox kept the worker’s required sandbox and denied all tools. At 05:48:58.619 UTC Tirion exited 1 after 1,035 ms (`worker_exit`); Omega rejected the operation. The prior adapter did not retain a finer classification. No proposal, edit, repair receipt or candidate exists. Do not infer an authentication error or a provider refusal from exit 1 alone.
+- `git status --short --branch --untracked-files=all`, `git diff --exit-code <seed> --` and `git worktree list` confirmed the clean existing repair branch at the seed. Task `31f565a06f0d076700c8840b5673504f48e8ca6752b137484cf1eed4c1b6efc6` names both the `nightguard/` branch suffix and `worktrees/` directory. Keep both ignored attempt reservations and both private traces. Both authorizations are spent. Do not remove markers, recreate the checkout, repeat publication, or replay `repair`/`retry`.
+- Worker-environment `tirion config validate --strict` exited 0 in the outer sandbox, with no partial validation reported. This is not a check of host sign-in or provider availability. The separately approved offline host `tirion doctor --json` warned `provider/openai_codex` was not configured; shell, session storage and sandbox checks were OK. Filtered `tirion config dump` and `tirion auth status --json` confirmed saved Build profile `gpt-6-3-astra` uses provider profile `chatgpt`, model `gpt-6.3-astra`, status `ok`. This identifies a routing mismatch but is not proof of model availability. The worker now explicitly requires this saved profile and model via CLI flags, not an environment override selecting the built-in provider ID. No settings changed. `demo recover PR SEED_SHA ISSUE RETRY_RUN_UUID` requires both failed traces, a matching retry-to-first link and an exclusive `.recover.attempt` file. Only with fresh owner approval; third and last attempt, no automatic retries. On success independently review the diff and local checks before seeking publication approval. Then verify candidate-specific Actions, Sonar analysis, task, gate and issue resolution.
+
+### Recovery admission — December 18, 06:01 UTC
+
+`demo recover` run `a5a1ffee-cec7-4d78-9e38-5b18c073d9c1` passed main and profile validation, then rejected during draft discovery. A single diagnostic `boundedFetch` of the draft endpoint returned HTTP 403, `x-ratelimit-remaining: 0`, reset 06:16:52 UTC. No `selected` or Tirion event, no `.recover.attempt` marker, no receipt; the two prior reservations remain. Clean Git status and zero diff from the seed. This command authorization has been used, **not** the final worker attempt. No polling or automatic retries. The adapter now records a safe quota category and validated reset time when available. Immediately before admitting a worker it requires enough remaining public reads for two post-repair identity checks (eight GitHub requests); missing, malformed or insufficient quota blocks. The quota is shared, not guaranteed.
+
+### Operator reference (the current checkpoint takes precedence)
+
+Use `.worktrees/phase-2` for the CLI and sibling `.worktrees/nightguard-demo` for the demo. Preserve the product checkout and its four local documentation changes. `gh` was unavailable. Obtain explicit approval before each publication boundary. The seed and draft already exist. Do not push the feature branch. Keep the same diagnostic draft even if its seed gate is red. Never merge it to manufacture a main finding.
+
+Command reference only, not permission to replay completed operations: `node scripts/phase2.mjs demo` followed by one of these argument lists. Use only the actual PR number, full seed SHA and Sonar issue key; the CLI rejects unknown inputs.
+
+1. `discover PR SEED_SHA` reads only the stable draft (one commit), checks the Sonar PR head and main gate, and requires exactly one open MINOR S7773 code smell at the authorized path and line. No match means no repair. A red diagnostic scan is not a candidate pass.
+2. `prepare PR SEED_SHA ISSUE` creates a separate `nightguard/<taskId>` branch and isolated worktree in the demo Git database. The seed must have exactly the pinned main parent and one reviewed source change. No forced recreation.
+3. `repair PR SEED_SHA ISSUE` uses the same bounded tool-free Tirion probe and proposal controls as below. Only `isFinite(next)` → `Number.isFinite(next)` is accepted. Recheck demo tests with coverage, diff, receipt, PR and issue. Require independent review and new approval before committing the repair and fast-forwarding the existing draft branch. Never force push. Attach run/task IDs, issue, rationale, risk, tests and pending gate to the draft with owner approval.
+4. `verify PR SEED_SHA ISSUE CANDIDATE_SHA CE_TASK_ID` requires the reviewed second commit, exact same draft, pinned base, both Actions jobs, Sonar app, corresponding run and stable analysis, successful task and gate, and explicit FIXED resolution. The public API may not expose these fields or allow CE access. In that case **remain blocked**. No token in CLI or chat. See the [accelerated plan](ACCELERATED_EXECUTION.md) for remediation and remaining phases.
+
+## Historical foundation route and setup record (superseded for the demo)
+
+The original no-argument-target route stays pinned to `Chetantupe0303/graveyard-shift`, `main` at `84ab1985dc0027eb4093b7570fbb49863b00c1a1`, project `Chetantupe0303_graveyard-shift` in `chetantupe0303`. No CLI argument can change the repository, project, base or allowed file. No publication command is enabled.
+
+## Owner: provision the separate demo
+
+The local example is at `.worktrees/nightguard-demo` relative to the **original** checkout, a sibling of `phase-2`. It is a separate Git repository on unborn `main`, not a branch of the product. It contains a TypeScript order total, tests, package metadata and a README. Its redundant initialization is intentional; **no Sonar finding has been observed there**. Do not place it on the product's main branch.
+
+1. In PowerShell, from the original checkout:
+
+   ```powershell
+   Set-Location .worktrees/nightguard-demo
+   git status --short --branch --untracked-files=all
+   git remote
+   node --test tests/order-total.test.mjs
+   ```
+
+   Expect only the four reviewed files and no remote at handoff. Stop if that differs. Use Node 22.23.2. No packages are needed for these tests.
+2. In your personal GitHub account create an **empty, separate public repository** (suggested name `nightguard-demo`), without generated files. Review the example for publication. Use the new repository's own GitHub setup instructions to publish only the reviewed example to its `main`; check the destination first. This is an owner action, not permission for a NightGuard push or commit. Do not reuse the product remote, secrets, project or gate.
+3. In [SonarQube Cloud](https://sonarcloud.io), authorize/import **only the new demo**. Confirm the plan and region (the adapter currently supports the default EU endpoint). In the new project select **Administration → Analysis Method → GitHub Actions** and avoid simultaneous Automatic Analysis. In the demo's **Settings → Secrets and variables → Actions**, put its exact organization and project keys in the variables `SONAR_ORGANIZATION` and `SONAR_PROJECT_KEY`. Put a least-privilege demo analysis token only in the Actions secret `SONAR_TOKEN`. Do not send credentials, config dumps or raw logs to Tirion. For Tirion's optional direct Sonar tools use `/config mcp-servers` and sign in; public discovery does not need MCP.
+4. Set up CI **in the demo only**. Use the pinned [existing workflow](../.github/workflows/ci.yml) as the reference for `.github/workflows/ci.yml`. Keep the job names, read-only permissions, checkout of the exact SHA, no persisted credentials, artifact upload/download, fork and dependency guards and pinned scan job. Copy `.node-version`. For this dependency-free demo use the following Ubuntu step in `checks` after Node setup, in place of the monorepo install, `pnpm check` and monorepo identifier script. Keep the upload of `coverage/lcov.info` and the separate scanner job unchanged.
+
+   ```yaml
+   - name: Check order totals and collect LCOV
+     run: |
+       mkdir -p coverage
+       node --test --experimental-test-coverage --test-coverage-lines=90 --test-coverage-functions=90 --test-coverage-branches=90 --test-reporter=lcov tests/order-total.test.mjs > coverage/lcov.info
+       test -s coverage/lcov.info
+   ```
+
+   Put these settings in the demo's `sonar-project.properties` (it has no `scripts` folder):
+
+   ```properties
+   sonar.sourceEncoding=UTF-8
+   sonar.sources=packages/shared/src
+   sonar.tests=tests
+   sonar.javascript.lcov.reportPaths=coverage/lcov.info
+   sonar.qualitygate.wait=true
+   sonar.qualitygate.timeout=300
+   ```
+
+   Review and publish that configuration yourself. This is a setup recipe, not a tested remote workflow. Keep the demo's `main` protected: require current PRs and successful checks, no force pushes, deletion or bypass. Do not alter production settings or lower any gate to obtain a pass.
+5. Wait for the demo's **Actions → CI** run and Cloud analysis. Compare their full SHA with `git rev-parse HEAD` in the demo. Record the check links, actual open issue key, rule, severity, path and line from **Issues** on `main`. If empty, unsupported, or red, report that state; do not invent an issue, reclassify it or weaken rules.
+6. **Handoff before enabling:** provide only the demo's owner/repository, default branch, full analyzed main SHA, Sonar organization and project key, analysis/check links and finding details. Confirm the allowed source path. The present code is intentionally NOT switched to the demo. The next reviewed change must bind both the Git worktree root and the API allowlist to that repository and validate the actual rule. Do not run `prepare` for a different repository from this checkout.
+
+## Implementation operator
+
+Work in `.worktrees/phase-2` on `feature/phase-2`, not the original checkout. The frozen install already succeeded here. On Windows make sure `pnpm.cmd --version` is 9.15.9 (on this host prepend `$env:APPDATA\npm` to the session PATH). Use `pnpm.cmd check`, then `node scripts/phase2.mjs discover`. The CLI writes sanitized UTC JSON lines to stdout and ignored `runs/<runId>.jsonl`. Keep these files private. Never publish test fixtures as live evidence.
+
+- `discover` checks public repository identity, protected main and pinned SHA through Octokit 22.0.1. Sonar reads validate the project, main analysis and gate, up to ten complete 100-issue pages and stable analysis ID. No redirects, credentials, unbounded retries or fixture fallback. A response over 2 MB or a 15-second request timeout blocks the run. `no_work` is a successful read, not a successful repair.
+- `prepare ISSUE_KEY` requires the same real first eligible finding and no prior draft, closed PR or matching remote branch. It creates `worktrees/<taskId>` on `nightguard/<taskId>` from the immutable base. An existing branch or interrupted creation requires inspection, never forced recreation. Provision only the target's reviewed dependencies there with separate installation approval. Confirm the owner's protections, trusted local tools, provider configuration and data-sharing boundary before repair.
+- `repair ISSUE_KEY` reserves one attempt with exclusive creation under `runs/` (below the three-attempt ceiling). A failed or interrupted attempt requires manual inspection, not a blind retry. Omega SDK 1.4.2 runs a one-shot process with a 10-minute budget. Its temporary coordinator workspace denies general commands and artifact collection. Host-side adapters are trusted code; the SDK process is not OS isolation. `CommandSubagentRunner` invokes the installed Windows Tirion executable with stdin, manual access, required shell sandbox, fail-on-ask, no tools/subagents, ephemeral result JSON, OpenAI Codex subscription and `gpt-6.3-astra`, medium effort. A probe precedes a two-line proposal. Each has one model request, 90 seconds (95-second process cap) and bounded output. No alternate provider or billed API is authorized. Stop if the subscription or sandbox is unavailable.
+- Only `OPEN` `INFO`/`MINOR` `typescript:S1854` code smells in `packages/shared/src/index.ts` are admitted. The broker accepts only an exact two-line zero-initializer fold preserving the next assignment's RHS. It rejects unrelated paths, mode changes, no-ops, suppressions, unexpected working state or check failures. Run the full NightGuard check separately. A successful local result contains `draft_plan` and ends at `approval_required`, **not** publication.
+- Inspect the actual diff and private digest. Obtain separate explicit approvals for a commit, a push, and draft creation/update. Before each action reconcile the branch, local parent, existing open/closed PRs and current base. Never force push or retry an ambiguous write. Use GitHub's web UI for at most one same-repository draft against `main`; include the run/task IDs, issue, change, risk, file, rationale, checks and outstanding evidence from the plan. Never merge automatically.
+- After the checks finish, use `verify ISSUE_KEY HEAD_SHA PR_NUMBER CE_TASK_ID` as arguments to `node scripts/phase2.mjs`. Use the scanner's Compute Engine task ID, **not** a GitHub job ID. This is a single observation, not a polling service. It rechecks the exact local single-parent commit and receipt, reruns checks, verifies the open draft and same-repo refs, Actions workflow and both jobs, Sonar app, PR analysis SHA/time, task, analysis gate and explicit fixed issue, then rereads draft/base. Pending, duplicate, stale, inaccessible or incomplete evidence blocks it. A main gate, missing PR issue, or worker claim cannot stand in for proof. The public CE endpoint may not expose the required task/PR/revision binding; this needs a separately reviewed supported evidence path if missing. Do not put an Actions token in the CLI.
+
+## Resume evidence — 18 December 2026 UTC
+
+- Recovered the interrupted worker `sess_be70492c5ce3d08f` and its coordinator `sess_8716435b6524e094`. Reused the existing feature worktree, Sonar adapter, frozen base install and prior Phase 1 exact-SHA evidence. `git ls-remote --symref origin HEAD refs/heads/main` matched the pin. The original checkout's four documentation edits remain separate.
+- Sandbox pnpm 12 bootstrap and then pnpm 9 dependency symlinking failed. After explicit approval the pinned `pnpm.cmd install --frozen-lockfile --ignore-scripts` linked 18 packages for `@octokit/rest@22.0.1`. Omega's default provider failed on Windows hard links inside the sandbox and directory `fsync` outside. The restricted coordinator provider above worked inside the sandbox. Initial type, lint, workflow URL parsing and declaration build failures were corrected.
+- `pnpm.cmd check` exited 0: typecheck, zero-warning lint, 69 tests in six files, declaration build. V8: statements 97.67%, branches 96.31%, functions 93.61%, lines 100% across configured sources. Tests use real Omega and Octokit with deterministic HTTP/child-process fixtures. `node --check scripts/phase2.mjs` and `git diff --check` passed. The standalone demo passed three Node tests; the Node LCOV reporter recorded 14/14 source lines. Neither coverage result is a Cloud result.
+- `node scripts/phase2.mjs discover` ran the real Omega SDK against public GitHub and Sonar, 04:18:04.121Z–04:18:07.876Z, run `f149853d-cd57-4518-8af2-1f9334cb0df6`. Analysis `0ea0c057-02ef-494f-8870-31bdf30d42ba` matched the pinned main SHA, gate OK, 0 unresolved, 0 eligible, `no_work`. Separate public CE activity request returned HTTP 401; Cloud's API metadata reports Execute Analysis permission for task details. No private credentials used.
+- **Not verified:** live headless proposal or source edit, approved commit, push, repair draft, candidate CI, task-to-revision linkage or resolution. No Phase 3 work. Resume only after the owner provisions and authorizes the separately analyzed target.

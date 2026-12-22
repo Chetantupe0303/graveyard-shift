@@ -1,0 +1,28 @@
+# Read-only Omega quality watch
+
+This is an operator runbook, not launch approval or a completed run. Use the clean, independently reviewed `feature/phase-2` checkout, not an export, dirty development directory or main. Verify its exact hosted SHA, required job identities, PR analysis, base and tracking ref. Install from the frozen lockfile, run `pnpm.cmd check`, then `pnpm.cmd test:e2e` with the dashboard stopped. Keep a single private canonical initialized `runs/phase5/` ledger with all sidecars and checkpoints. Do not initialize over, copy, or discard existing state to resolve a conflict. Follow the [Phase 5 setup](PHASE_5.md) only for a genuinely new installation.
+
+## Authority and evidence
+
+- `watch`/`resume-watch` select a separate observer, never the repair monitor. The independently supplied coordinator pin is persisted and rechecked on resume, before each GET and after the final response. Each dispatch also checks the lease, grant conflicts, pause and deadline. The ledger transaction rechecks these controls before accepting evidence. Nonzero allowance, an existing grant for this ID, queued jobs, or a change of runner are invalid. No prompts, model route, paid credits, repair, push, comment, merge or remote mutations. Only bounded unauthenticated HTTPS GETs to the existing GitHub and SonarCloud allowlists. Keep provider keys absent, optional exporters disabled and outbound access restricted to these services.
+- Each attempted poll first reserves a sequence under the fenced shift lease. A real Omega scout validates the pinned main analysis, gate and complete unresolved issue pages. The verifier checks the scout handoff, protected GitHub base and change from the last confirmed reading. These are deterministic agent processes, not LLM invocations. A gate ERROR is evidence requiring attention, never a repair pass. A missing or stale analysis, unknown gate, changed base or unverifiable checkpoint cannot count as success.
+- One exclusive `watch-<shift>-<poll>.sqlite` Omega journal per attempt. Successful synchronous checkpoints are checked before the reading and its UTC event commit atomically to the shift ledger. `idle` means no job admitted; `poll.observation` carries the analysis ID, counts, issue-set digest, role durations, change, workflow and checkpoint. First reading is the baseline; an increased unresolved or eligible count or OK → ERROR is a regression. A changed digest or analysis is flagged even at equal counts. These are snapshot comparisons, not claims that particular findings were fixed. An already failing baseline is included in failed-gate counts.
+
+## Seven-hour plan (Windows PowerShell 5.1 or PowerShell 7; do not execute without authorization)
+
+1. Confirm original ledger integrity, no active/paused run, unexpired lease, pending job or grant; confirm exact authorized coordinator and base, fresh passing hosted checks, synchronized time and enough disk and read quota. Keep AC online, lid open, sleep and hibernation beyond the window, screen locked and security controls enabled. Allow for API limits, clock changes and interruptions. Pick a fresh window inside the event with time for review. Obtain separate approval for the exact UTC window, revision, schedule, host and fresh UUID. Do not start the repair CLI.
+2. From the approved feature root, use the operator-supplied `$ApprovedHead` and `$ShiftId`. Pipe the compressed JSON to `watch -` (up to 4096 characters including the line ending); do not pass JSON through Windows PowerShell's native argument quoting. The pin stays a separate argument. Example **only after approval** for a continuous window starting on admission:
+
+```powershell
+$payload = @{ id = $ShiftId; policy = @{
+  repository = 'Chetantupe0303/graveyard-shift'; base = '84ab1985dc0027eb4093b7570fbb49863b00c1a1'
+  mode = 'continuous'; runtimeMs = 25200000; pollMs = 300000; maxPolls = 90
+  concurrency = 1; maxTasks = 1; maxAttempts = 1; maxFailures = 3
+  budget = @{ requests = 0; tokens = 0; costMicros = 0 }
+} } | ConvertTo-Json -Depth 4 -Compress
+$payload | node scripts/phase5.mjs watch - $ApprovedHead
+if ($LASTEXITCODE -ne 0) { throw 'Watch incomplete; review the private ledger before retrying.' }
+```
+
+3. Shared schedule fields `maxTasks` and `maxAttempts` do not grant any work. Expect at most about 84 regular observations, not a guaranteed count. Allow no interaction. Pause or termination, fence changes, retries/backoff or a gap of at least two polling intervals between receipts break continuity. Watch runtime is the longest uninterrupted span between confirmed readings, not the sum of separate spans or time waiting for the deadline. An interrupted watch cannot report a clean exit even if later polls succeed. On process death reconcile the same ID, ledger and lease before restarting the identical command; on an explicit pause use `node scripts/phase5.mjs resume-watch $ShiftId $ApprovedHead` only after review. An interrupted poll stays unconfirmed; a fresh observation uses the next sequence, not an old result. Never add disjoint spans or count a supervised restart as unattended time. Demonstrate recovery separately.
+4. Afterward use `node scripts/phase6.mjs json $ShiftId`, `markdown` and `jsonl` with the same ID. Check the authenticated dashboard and the raw journal privately. Require live mode, clean terminal result, credible timestamps, actual Omega receipts, operator/host evidence of no intervention, and at least 21,600,000 ms in one continuous observed interval. Report failed checks, gaps, unchanged scans and remaining issues as such. A deadline, an idle process or simulated clock is not proof. Never claim autonomous repairs, measured savings or qualification from monitoring. Redact exports before sharing.

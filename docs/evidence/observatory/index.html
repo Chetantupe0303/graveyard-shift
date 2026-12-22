@@ -1,0 +1,6 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>NightGuard · Chrome captures</title><style>body{margin:0;background:#080d19;color:#eaf2ff;font:16px system-ui}img{display:block;max-width:100%;height:auto}a{color:#56f2c4;display:inline-block;padding:12px}</style></head><body><main><img id="frame" alt="Chrome capture of the local historical dashboard"></main><nav></nav><script>
+const choices=['before-mission','before-mobile','before-replay','after-mission','after-laptop','after-mobile','after-replay','after-judge','after-recovery','after-vault','after-tablet','simulated-shift-1366','simulated-shift-360'];
+for(const name of choices){const link=document.createElement('a');link.href='#'+name;link.textContent=name;document.querySelector('nav').append(link)}
+function view(){const name=location.hash.slice(1);document.getElementById('frame').src=(choices.includes(name)?name:choices[0])+'.png';window.scrollTo(0,0)}
+window.addEventListener('hashchange',view);view();
+</script></body></html>

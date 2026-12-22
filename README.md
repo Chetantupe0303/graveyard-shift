@@ -1,17 +1,25 @@
 # NightGuard AI
 
-> You sleep. Your technical debt doesn't survive the night.
+NightGuard monitors code quality overnight and gives maintainers a record of what changed, what failed and what still needs a decision. The **Singularity** dashboard reads local evidence. It cannot grant repair permission, publish a pull request or merge code.
 
-NightGuard aims to turn low-risk SonarQube findings in an authorized JS/TS repository into independently verified pull requests. The planned team is a scout, risk analyst, Tirion repair worker, independent verifier and delivery reporter, coordinated by Omega.
+[Morning report](docs/evidence/nightguard-2026-12-21-097ea73f-morning.md) · [Timestamped CSV](docs/evidence/nightguard-2026-12-21-097ea73f-run-log.csv) · [Architecture](docs/ARCHITECTURE.md) · [Hackathon checklist](docs/HACKATHON_COMPLIANCE.md) · [Security](SECURITY.md)
 
-**Current scope: Phases 0–1 only.** This repository builds a shared configuration library, checks the installed Omega packages and defines CI. It does not yet monitor repositories, repair code, run agents, open PRs or recover from crashes. There is no service to start. The foundation was developed using Tirion. See [implementation plan](docs/IMPLEMENTATION_PLAN.md), [event checklist](docs/HACKATHON_COMPLIANCE.md) and [security policy](SECURITY.md).
+## What ran
+
+| Evidence | Result | Boundary |
+| --- | --- | --- |
+| [Dec 21–22 watch](docs/evidence/nightguard-2026-12-21-097ea73f-morning.md) | 78 of 78 observations confirmed, 390 Omega checkpoints. Polls 5–78 span **6h 32m 44.302s** after the last early host activity. | Read-only monitoring of one existing Sonar analysis. No eligible issues, model calls, repairs or publishing. The unattended claim includes operator attestation; see host-log limitations. |
+| [Supervised repair](docs/evidence/phase-3-live.md) | Omega handed a real Sonar finding to a restricted Tirion worker and independent checks. | A historical demo draft with approval boundaries, not an overnight repair. |
+| [Interrupted delivery](docs/evidence/phase-4-live.md) | The same workflow reconciled two coordinator interruptions without duplicating the repair or PR. | Operator-assisted recovery. Automated Compute Engine verification remained blocked. |
+
+The historical watch used coordinator `c4aceba`, not a later integrated revision. A passing scan of the monitored repository is **not** a release check on this tree. See the [evidence register](docs/evidence/README.md) for exact scope and the [implementation plan](docs/IMPLEMENTATION_PLAN.md) for milestones.
 
 ## Run locally in Windows PowerShell
 
-1. Open PowerShell in the checkout. On the original development machine:
+1. Use Git to check out the revision being evaluated. Open PowerShell at its repository root (the directory with `pnpm-lock.yaml`, `apps/dashboard` and `scripts/phase6.mjs`). Check the tool versions:
 
 ```powershell
-Set-Location "$HOME\Nightshift\nightguard-ai"
+$env:Path="$env:APPDATA\npm;$env:Path"
 node --version
 git --version
 pnpm.cmd --version
@@ -25,7 +33,7 @@ pnpm.cmd install --frozen-lockfile --ignore-scripts
 pnpm.cmd check
 ```
 
-`check` runs strict type checking, ESLint, Vitest with V8 coverage (unit + integration), then the production TypeScript build. Output: `coverage/lcov.info`, `packages/shared/dist/index.js` and declarations. Individual commands:
+`check` runs strict type checking, ESLint, Vitest with V8 coverage (unit + integration), then the production TypeScript and Vite builds. Output: `coverage/lcov.info`, `apps/dashboard/dist`, `packages/shared/dist/index.js` and declarations. Individual commands:
 
 ```powershell
 pnpm.cmd typecheck
@@ -36,9 +44,40 @@ pnpm.cmd test:coverage
 pnpm.cmd build
 ```
 
-The integration test imports real packages and checks their runtime API compatibility, not agent behavior. If installing fails with a symlink `EPERM` inside a sandbox, retry the install in your own regular PowerShell terminal. Do not disable system security or delete your lockfile.
+After building, run `pnpm.cmd test:e2e` with installed Chrome and port 4316 free for the isolated Playwright rehearsal. It uses a temporary ledger and synthetic inputs, never operator data. The normal tests include actual Omega workflows and hard-kill recovery with controlled external boundaries. To view the dashboard yourself, use the [private stdin launch procedure](docs/PHASE_7.md#start-locally), not a public Vite server. The [scheduler runbook](docs/PHASE_5.md) describes separate authorization requirements.
 
-## Optional Phase 0 CLI diagnostics
+If installing fails with a symlink `EPERM` inside a sandbox, retry the install in your own regular PowerShell terminal. Do not disable system security or delete your lockfile.
+
+## Open Singularity
+
+After the build, use a trusted Windows desktop with port 4316 free. The example creates two independent, temporary credentials. Only the read key goes to your clipboard. Disable clipboard sync/history or use your own secure credential manager on shared machines. Do not paste either key into chat or a terminal. Stop with Ctrl+C.
+
+```powershell
+function New-NightGuardKey {
+  $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+  try {
+    $bytes = New-Object byte[] 32
+    $rng.GetBytes($bytes)
+    [BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant()
+  } finally { $rng.Dispose() }
+}
+$readKey = New-NightGuardKey
+try {
+  Set-Clipboard -Value $readKey
+  @{ read = $readKey; control = (New-NightGuardKey) } |
+    ConvertTo-Json -Compress | node scripts/phase6.mjs serve
+} finally { Remove-Variable readKey }
+```
+
+Open [127.0.0.1:4316](http://127.0.0.1:4316/), paste into **Local read key** and enter the observatory. Clear the clipboard after pasting. A new checkout has no private ledger. Inspect **Proof** for the historical repair and recovery demonstrations, and use the linked CSV and report for overnight evidence. A storage warning on an archive-only checkout does not mean a shift failed. Never initialize over an existing database.
+
+Operators with the original sibling `phase9-execution` checkout can replace `serve` with `serve-watch` in that pipeline to read its ledger in place. Select the Dec 21, 23:05 IST shift, inspect a point on **Tonight**, replay the timeline and compare **Morning** with the sanitized report. No CSV import, fallback data or new watch is involved. The private JSON/JSONL download is **not** the submission log. See [dashboard access](docs/PHASE_7.md#start-locally).
+
+## Development and license
+
+Tirion was the primary coding environment, including AI-assisted implementation and review. The runtime uses Future AGI Omega 1.4.2, a restricted Tirion CLI for separately approved repairs, and SonarQube Cloud for quality evidence. Original code is under the [MIT license](LICENSE); third-party packages retain their respective licenses. No credentials or live worker grants are distributed.
+
+## Optional CLI diagnostics
 
 ```powershell
 tirion --version
