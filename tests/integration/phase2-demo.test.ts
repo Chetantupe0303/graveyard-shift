@@ -15,6 +15,7 @@ vi.mock(import('../../packages/shared/src/phase2/demo-local.js'), async original
 }));
 const { owner, repo, project, branch, profile, rule, base, organization } = demo;
 const seed = '1'.repeat(40);
+const corrected = 'e654fdf2f80f4d9ffd2faa789300d57229980f64';
 const candidate = '2'.repeat(40);
 const head = ['2', seed];
 const finding = { key: 'finding', component: `${project}:${source}`, type: 'CODE_SMELL', project, rule,
@@ -22,9 +23,8 @@ const finding = { key: 'finding', component: `${project}:${source}`, type: 'CODE
 const emit = vi.fn();
 const reserve = vi.fn();
 const run = (...args: string[]) => execute(['demo', ...args], emit, reserve);
-function install(repaired = false, branch: string = demo.branch, number = 2) {
+function install(repaired = false, branch: string = demo.branch, number = 2, sha = repaired ? candidate : seed) {
   const repository = { full_name: `${owner}/${repo}` };
-  const sha = repaired ? candidate : seed;
   const pr = { number, draft: true, state: 'open', commits: repaired ? 2 : 1,
     head: { ref: branch, sha, repo: repository }, base: { ref: 'main', sha: base, repo: repository } };
   const workflow = `https://github.com/${owner}/${repo}/actions/runs/27`;
@@ -93,10 +93,12 @@ it('checks the real SDK path without converting a diagnostic finding into green 
 }, 30000);
 
 it('scouts only the open demo issue for the exact selected seed', async () => {
-  const input = { pr: 4, sha: seed, issue: 'finding' };
-  install(false, 'demo/phase3-s7773', 4);
-  await expect(scoutDemo(input)).rejects.toThrow();
-  const f = install(false, 'demo/phase8-s7773', 4);
+  const input = { pr: 5, sha: corrected, issue: 'finding' };
+  for (const oldBranch of ['demo/phase3-s7773', 'demo/phase8-s7773']) {
+    install(false, oldBranch, 5, corrected);
+    await expect(scoutDemo(input)).rejects.toThrow();
+  }
+  const f = install(false, 'demo/phase8-s7773-v2', 5, corrected);
   expect(await scoutDemo(input)).toEqual({ key: 'finding', rule, path: source, line: 10, severity: 'MINOR' });
   f.issue.key = 'other';
   expect(await scoutDemo(input)).toBeUndefined();
@@ -119,7 +121,16 @@ it('isolates the recovery draft from accepted branches and rejects closed, missi
   await expect(observe(input, candidate, emit, recoveryBranch)).rejects.toThrow();
 });
 
-it.each([[2, seed], [3, seed], [4, 'd7753f7ceeb7484c2bca38e449be7bd7e0e1c2f0'],
+it('rejects seed drift and prevents reuse of the supervised seed for recovery before any read', async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+  await expect(scoutDemo({ pr: 5, sha: seed, issue: 'finding' })).rejects.toThrow('unexpected supervised seed');
+  await expect(recoverySeed(6, corrected, emit)).rejects.toThrow('separate recovery seed');
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it.each([[2, seed], [3, seed], [4, corrected], [5, 'e1e423725a50f33e903fb2df3fdb42ab83a033e7'],
+  [5, 'd7753f7ceeb7484c2bca38e449be7bd7e0e1c2f0'],
   [5, 'fe6f65a66e6f9c6c083f03d13ed62eaa8ae6c29b']] as const)('refuses historical draft or seed reuse %s', async (pr, sha) => {
   const fetch = vi.fn();
   vi.stubGlobal('fetch', fetch);

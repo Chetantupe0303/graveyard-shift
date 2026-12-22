@@ -1,4 +1,56 @@
-# Phase 8 · Local validation
+# Phase 8 · Validation and rehearsal evidence
+
+## Supervised live trials · 20 December 2026 UTC
+
+Both `Chetantupe0303/nightguard-demo` drafts stayed open on protected main `6a5c9dcac4f188cd5692337a8c8efd83dd784aff`. NightGuard verified the exact candidate SHA, successful Foundation, Sonar gate and analysis checks, stable PR scan, analysis-specific gate OK and the original S7773 issue explicitly FIXED. The signed-in owner supplied the successful REPORT task → revision → analysis bindings (zero warnings); both public CE task lookups returned 404. This is **operator-assisted evidence**, not an automated CE pass, merge approval or unattended runtime.
+
+| Draft | Candidate | Actions | Sonar analysis | Scan UTC |
+| --- | --- | --- | --- | --- |
+| [#5 supervised](https://sonarcloud.io/dashboard?id=Chetantupe0303_nightguard-demo&pullRequest=5) | `e240c7fa067b0a9ca0a59bb0140259184a71363e` | [50582453397](https://github.com/Chetantupe0303/nightguard-demo/actions/runs/50582453397) | `42923d95-5ad1-45f3-8b2f-d15d8863cbe2` | 04:47:05 |
+| [#6 recovery](https://sonarcloud.io/dashboard?id=Chetantupe0303_nightguard-demo&pullRequest=6) | `9f4073f4cf11e22580226178794b02de2354577e` | [50589675099](https://github.com/Chetantupe0303/nightguard-demo/actions/runs/50589675099) | `2d5e7aac-f39c-475f-9283-6b7971c72a07` | 06:11:03 |
+
+**#5:** The earlier probe failed before any proposal. A separately authorized one-use retry linked to the original plan and failed checkpoint preserved both prior calls. Three restricted Tirion invocations succeeded. The reviewed edit qualified `isFinite` only. Exact committed-candidate checks passed before one fast-forward. GitHub read quota interrupted final draft reconciliation; a single post-reset read confirmed the same two-commit draft.
+
+**#6:** Separate seed and four restricted invocations for the finite check and initializer fold. The coordinator terminated after checked repair at 05:57:11 and after normal push at 06:07:41, each before acknowledgement. After lease expiry the same task and run adopted the repair. Push reconciliation stopped on conflict; its initial cause is unknown. Independent inspection found agreement across receipts, parent, Git refs, draft list and detail. Explicit `review-push` recorded the conflict review before adoption. Final trace: `draft_reconciled` at 06:18:15, one repair, one commit, one verification, one push and no new PR. `observe` stopped at `awaiting_ce_task`. No replay or force option.
+
+Local coordinator `pnpm.cmd check`: 393/393 tests across 22 files, typecheck, zero-warning lint, coverage and builds passed. Includes the normal-push seed guard exercised against a disposable Git repository. These local product changes are not the previously hosted product revision. Phase 9 remains blocked: no eligible foundation findings, unverified provider ceilings and no confirmed host clock sync.
+
+## Product draft PR #2 · 19 December 2026
+
+[Product PR #2](https://github.com/Chetantupe0303/graveyard-shift/pull/2) · `Chetantupe0303/graveyard-shift` · `feature/phase-2` → `main` · **`5e28266d73a7b539377b6b2bfdb8c3c26f2c914f`**. This checkpoint supersedes the earlier unpublished-product and local-only status below, not the separate live rehearsal and unattended gates. This Markdown update is subsequent local documentation, not part of the analyzed tree.
+
+**Owner-observed at that exact revision, not independently retrieved:** Foundation checks passed in 1 minute; SonarQube quality gate passed in 48 seconds; SonarCloud Code Analysis passed in 30 seconds. New issues **0**, accepted issues **0**, security hotspots **0**, new-code coverage **91.8%**, new-code duplication **0.0%**. The owner reports no merge conflicts and draft status retained. No explicit reliability grade, individual issue histories, analysis ID or Compute Engine (CE) task receipt was supplied. Do not infer these from the totals.
+
+**Independently observed:** local Git HEAD and remote `refs/heads/feature/phase-2` and `refs/pull/2/head` matched that SHA after publication and at follow-up (`git ls-remote`). Remote `main` remained `84ab1985dc0027eb4093b7570fbb49863b00c1a1`. A GitHub test merge ref is not a merge or a gate result. Local tree `f7be9ddc09d398d8c9b0ec72098d3a78b745f36f`, parent `ea22d7374cefd28efbe042efa959e485b0614139`. The corrective commit changed the icon binding, explicit form submission, keyboard dismissal and both receipt parsers; no threshold or gate changes. After correcting a test fixture that joined digits to a stage name, standalone typecheck, zero-warning lint, Vitest coverage (379/379, 22 files, **98.86% workspace lines**, including 21 parser cases) and both production builds passed. Chrome initially failed during Crashpad startup; the approved host run passed the isolated browser suite with Chromium sandbox enabled. These are not Cloud measurements or qualifying runtime.
+
+**Verification boundary:** `tirion ci status --branch 5e28266d73a7b539377b6b2bfdb8c3c26f2c914f --json` returned unsupported (`gh` unavailable); no SonarQube MCP connection. Reconcile open/draft status, repository, head and base around exact-SHA checks, link the run and jobs, verify PR analysis revision, successful CE task, gate, reliability grade and the five previous findings. Check current `main` independently; neither a PR pass nor the original foundation scan proves the product passed on main. The product now spans two commits; do not use the one-commit foundation repair verifier or relax its checks to certify this product PR. Keep any changed revision blocked pending its own evidence. No merge, live repair, recovery or launch is implied.
+
+## Fresh demo drafts · operator procedure, not execution evidence
+
+Use **`Chetantupe0303/nightguard-demo`**, not the product repository. The read-only check on 19 December found the expected sibling clone on an old branch and remote `main` at `6a5c9dcac4f188cd5692337a8c8efd83dd784aff`. Neither new branch was advertised by `git ls-remote --heads`. That does not rule out a deleted branch with a closed PR. The reviewed example tree is `d8bd65b79fece7070f6e17e4d4c846840da97bee`; the two new seeds must reproduce the content, **not** any prior commit identity.
+
+1. In GitHub, open the demo repo → **Pull requests**. Search `is:pr head:demo/phase8-s7773` without an open-only filter. Check **Branches** too. Stop for an existing branch, any matching PR (even closed), or a changed base. Never reuse drafts #1–3.
+2. On **Code**, select `main`. Open its latest commit and confirm the full base SHA above. Return to `main` and use the branch picker to create `demo/phase8-s7773` **from main**. Confirm the new branch is selected before editing. Not a fork.
+3. On that branch open `packages/shared/src/index.ts` → **Edit**. At line 10 replace only `if (!Number.isSafeInteger(next))` with `if (!isFinite(next) || !Number.isSafeInteger(next))`. Preserve four leading spaces, the existing throw, line endings and everything else. This intentionally diagnostic global finite check is only for the isolated S7773 rehearsal. Leave the initializer untouched.
+4. Review the diff: one replacement in one file, no other changes. Commit **directly to that new branch only** with message `Seed Phase 8 supervised S7773 diagnostic`. If GitHub requires an additional branch or presents `main` as destination, stop. Copy the new 40-character commit SHA. It must be the sole direct child in the PR, not a prior seed.
+5. **Pull requests → New pull request**. Base `main`, compare `demo/phase8-s7773`, both `Chetantupe0303/nightguard-demo`. Confirm one commit and exactly one line replaced. Select **Create draft pull request** from the create-button menu. Title: `Phase 8 supervised S7773 diagnostic — do not merge`. Body: `Isolated diagnostic for a supervised NightGuard repair. Keep draft; no merge or automatic delivery.` Confirm **Draft**. Do not mark ready or enable auto-merge.
+6. Wait for the seed analysis. Check for exactly one open MINOR TypeScript `S7773` code smell on line 10 of the specified file. A red diagnostic gate can be expected; missing analysis, another finding shape or a failed scanner is not a successful intake. Supply the PR URL, branch, full seed SHA and public issue key or link. Never supply credentials. Before any repair require fresh repo/protection, draft uniqueness, seed, Sonar profile/gate, stable scan, quota and finding checks. Stop on drift; do not push another seed commit.
+7. After creating the draft in the UI, the operator can bring **only that seed** into the existing sibling clone. From `.worktrees/phase-2` run the following in PowerShell, one line at a time. Stop on any failure. Confirm the origin first; do not switch, reset or modify the old checkout. Compare the printed SHA to the PR, parent to the pinned base and tree to the reviewed example above. The fetch changes local Git metadata only.
+
+```powershell
+git -C ../nightguard-demo remote get-url origin
+git -C ../nightguard-demo fetch --no-tags --no-recurse-submodules origin refs/heads/demo/phase8-s7773
+git -C ../nightguard-demo log -1 --format='seed=%H parent=%P tree=%T' FETCH_HEAD
+git -C ../nightguard-demo diff --name-status 6a5c9dcac4f188cd5692337a8c8efd83dd784aff FETCH_HEAD
+```
+
+Expected HTTPS origin: `https://github.com/Chetantupe0303/nightguard-demo.git`. Expected diff: `M` only for `packages/shared/src/index.ts`. The product reads the exact seed object, not the sibling's current working files.
+
+8. After supervised review, repeat steps 1–7 **from unchanged demo main**, substituting `demo/phase8-recovery-s7773` everywhere (including the fetch). Use message `Seed Phase 8 recovery S7773 diagnostic` and title `Phase 8 recovery S7773 diagnostic — do not merge`. Require a different new PR number (>3 for both) and distinct new SHA. No cherry-picking, stacking, historical replay or replacement drafts.
+
+**Separate approvals:** supervised Omega intake and up to three restricted Tirion calls stop at review. Reverting only the diagnostic would reproduce main; any additional initializer fold needs separate approval, its own receipt and re-verification before publishing a nonempty candidate. Recovery uses a separate task and up to four restricted calls for both reviewed edits. Authorize the controlled coordinator stop before acknowledgement separately from a reviewed commit and single draft update. Capture the original run, task, workflow, checkpoint, fence and effects; after lease expiry reconcile the same ledger and head without redispatch. Check both repaired drafts against their exact hosted revisions, resolution and CE proof. The historical commands in earlier phases are not authorization, and a diagnostic failure is never a passing repaired candidate.
+
+## Original local scope
 
 Authorized 19 December 2026: local tests and fixes only, on the existing `feature/phase-2` checkout. Objective: test the reproducible install, local security boundaries, durable recovery and built dashboard together. No live credentials, provider grants, remote reads or writes for candidate verification, product commits, publication, merges or unattended operation.
 

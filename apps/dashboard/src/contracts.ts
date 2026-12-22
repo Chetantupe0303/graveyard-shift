@@ -40,7 +40,9 @@ const report = z.strictObject({ id, mode, status, pauseRequested: z.boolean(), s
   watch: z.strictObject({ coordinator: sha, latest: observation.nullable(), completed: count, unconfirmed: count,
     longestObservedSpanMs: count, cleanExit: z.boolean(), regressions: count, failedGates: count, changed: count }).optional(),
   reserved: allowance, evidence: z.string() });
-export const watch = z.strictObject({ report, events: z.array(event).min(1).max(25000), failures: count, due: count.max(8_640_000_000_000_000),
+export const watch = z.strictObject({ report,
+  attestation: z.strictObject({ shiftId: id, fromUtc: utc, throughUtc: utc }).optional(),
+  events: z.array(event).min(1).max(25000), failures: count, due: count.max(8_640_000_000_000_000),
   policy: z.strictObject({ repository, base: sha, mode: z.enum(['once', 'continuous', 'scheduled']), startUtc: utc.optional(),
     runtimeMs: count, pollMs: count, maxPolls: count, maxTasks: count, concurrency: z.literal(1), maxAttempts: count,
     maxFailures: count, budget: allowance }),

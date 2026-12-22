@@ -17,64 +17,86 @@ async function audit(page: Page) {
     const browserWindow: Window & { axe?: typeof axe } = window;
     if (!browserWindow.axe) throw new Error('Accessibility scanner did not load');
     const checks = await browserWindow.axe.run();
-    return { violations: checks.violations.map(v => [v.id, v.nodes.map(n => n.target)]),
-      overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth };
+    return {
+      violations: checks.violations.map(v => [v.id, v.nodes.map(n => n.target)]),
+      overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    };
   });
-  expect(result).toEqual({ overflow: false, violations: [] });
+  expect.soft(result, `Rendered audit at ${page.viewportSize()?.width}px`).toEqual({ overflow: false, violations: [] });
 }
+
 async function inspectArchive(page: Page) {
   const button = (name: string) => page.getByRole('button', { name, exact: true });
-  for (const [width, height] of [[1920,1080],[1440,900],[1366,768],[768,1024],[390,844],[360,800]] as const) {
+  for (const [width, height] of [[1920, 1080], [1440, 900], [1366, 768], [768, 1024], [390, 844], [360, 800]] as const) {
     await page.setViewportSize({ width, height });
     await audit(page);
-    const layout = await page.evaluate(() => {
-      const nodes = Array.from(document.querySelectorAll('.nodes button'), b => b.getBoundingClientRect());
-      const collision = nodes.some((a,i) => nodes.slice(i+1).some(b => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top));
-      return { collision, gateVisible: document.querySelector('.proof-line')!.getBoundingClientRect().bottom <= window.innerHeight };
+    const orbitVisible = await page.evaluate(() => {
+      const orbit = document.querySelector('.orbit-stage');
+      return Boolean(orbit && orbit.getBoundingClientRect().width > 120);
     });
-    expect(layout.collision).toBe(false);
-    if (width >= 1366) expect(layout.gateVisible).toBe(true);
-  }
-  await page.setViewportSize({ width: 1366, height: 768 });
-  await button('List view').click();
-  await page.getByRole('button', { name: /^Risk / }).click();
-  await page.getByText('4 recorded steps · inspect receipts').click();
-  await audit(page);
-  await button('Orbit view').click();
-  for (const label of ['Quality gates', 'Pull requests', 'Evidence vault', 'Settings & health', 'Crash recovery', 'Judge mode']) {
-    await page.getByRole('navigation').getByRole('button', { name: label, exact: true }).click();
-    await audit(page);
-    await page.setViewportSize({ width: 360, height: 800 });
-    await audit(page);
-    await page.setViewportSize({ width: 1366, height: 768 });
-  }
-  await page.keyboard.press('ArrowRight');
-  await page.getByText('2 / 6', { exact: false }).waitFor();
-  await button('Mission Control').click();
-}
-async function capture(page: Page, home: string) {
-  const pass = process.env['NIGHTGUARD_CAPTURE'];
-  if (pass !== 'before' && pass !== 'after') return;
-  const save = async (name: string, width: number, height: number) => {
-    await page.setViewportSize({ width, height });
-    await page.screenshot({ path: join(home, 'docs/evidence/observatory', `${pass}-${name}.png`), animations: 'disabled', fullPage: width <= 768 });
-  };
-  await save('mission', 1440, 900);
-  await save('mobile', 390, 844);
-  if (pass === 'after') {
-    await save('laptop', 1366, 768);
-    await save('tablet', 768, 1024);
+    expect(orbitVisible).toBe(true);
+    const replay = await button('Replay timeline').boundingBox();
+    const docked = await page.locator('.docked-ship .craft').boundingBox();
+    expect(replay!.y).toBeGreaterThanOrEqual(0);
+    expect(replay!.y + replay!.height).toBeLessThan(docked!.y);
+    expect(docked!.y + docked!.height).toBeLessThan(height);
+    expect(docked!.width).toBeGreaterThan(12);
   }
   await page.setViewportSize({ width: 1440, height: 900 });
-  for (const [name, label] of [['replay', 'Repair replay'], ['judge', 'Judge mode'], ['recovery', 'Crash recovery'], ['vault', 'Evidence vault']] as const) {
-    if (pass === 'before' && name !== 'replay') continue;
-    await page.getByRole('navigation').getByRole('button', { name: label, exact: true }).click();
-    await save(name, 1440, 900);
-  }
-  await page.getByRole('button', { name: 'Mission Control', exact: true }).click();
-  await page.setViewportSize({ width: 1366, height: 900 });
+
+  // Hover the visible marker, then inspect its full receipt.
+  const marker = page.locator('.orbit-hit-group').first();
+  await marker.locator('.orbit-hit-area').first().hover();
+  await page.getByRole('tooltip').waitFor();
+  expect(await page.getByRole('tooltip').locator('time').innerText()).toContain('IST');
+  expect(await page.locator('.sky-caption button').count()).toBe(0);
+  await marker.click();
+  await page.getByRole('dialog').waitFor();
+  await audit(page);
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+
+  // Open Settings right-side drawer
+  await button('Settings').click();
+  await page.getByRole('dialog').waitFor();
+  await audit(page);
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+
+  // Proof laboratory views
+  await page.getByRole('navigation').getByRole('button', { name: 'Proof', exact: true }).click();
+  await audit(page);
+  await page.getByRole('heading', { name: 'Crash recovery' }).waitFor();
+  await page.locator('.checkpoint-log > summary').click();
+  await audit(page);
+  const search = page.getByRole('searchbox', { name: 'Search historical receipts' });
+  await search.fill('recovery');
+  expect(await page.locator('.receipt-line').count()).toBe(1);
+  await page.locator('.receipt-line > details > summary').click();
+  await audit(page);
+  await search.clear();
+  expect(await page.locator('.receipt-line a').count()).toBe(4);
+
+  // Morning briefing
+  await page.getByRole('navigation').getByRole('button', { name: 'Morning', exact: true }).click();
+  await audit(page);
+
+  // Judge mode 3-chapter overlay
+  await button('Judge mode').click();
+  await page.getByRole('dialog').waitFor();
+  await audit(page);
+  await page.keyboard.press('ArrowRight');
+  await page.getByText('2 / 3', { exact: false }).waitFor();
+  const evidence = await page.locator('.judge-stack .detail-card').first().innerText();
+  expect(evidence).toMatch(/Draft #2.*HTTP 404\. Draft #3.*Compute Engine proof remains unverified\./);
+  await page.keyboard.press('ArrowRight');
+  await page.getByText('Official hackathon requirements').waitFor();
+  await audit(page);
+  await page.keyboard.press('Escape');
+  await page.getByRole('navigation').getByRole('button', { name: 'Tonight', exact: true }).click();
 }
-async function exercise(page: Page, read: string, home: string) {
+
+async function exercise(page: Page, read: string, captureDirectory: string) {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.name));
   page.setDefaultTimeout(8000);
@@ -90,84 +112,87 @@ async function exercise(page: Page, read: string, home: string) {
   const input = page.getByLabel('Local read key');
   await input.waitFor();
   await audit(page);
-  expect(await button('Enter command center').getAttribute('type')).toBe('submit');
+  expect(await button('Enter observatory').getAttribute('type')).toBe('submit');
   await input.fill(read);
   await input.press('Enter');
-  await page.getByText('No instrumented shifts', { exact: false }).waitFor();
+  await page.getByText('Historical · not live', { exact: false }).waitFor();
   await audit(page);
-  await capture(page, home);
   await inspectArchive(page);
-  await button('Replay recorded repair').click();
-  await button('Next receipt').press('Enter');
+
+  // Repair replay flow inside Proof
+  await page.getByRole('navigation').getByRole('button', { name: 'Proof', exact: true }).click();
+  await button('Next step').click();
   await page.getByText('TRIAGED', { exact: true }).waitFor();
   await page.getByLabel('Playback speed').selectOption('2');
   await button('Play').click();
-  await page.getByText('NEEDS_APPROVAL', { exact: true }).waitFor();
+  await page.getByText('NEEDS APPROVAL', { exact: true }).waitFor();
   await button('Pause').click();
   await button('Restart').click();
-  await page.getByLabel('Recorded step').press('End');
-  await page.getByText(/Stable head and base/).waitFor();
   await page.setViewportSize({ width: 390, height: 844 });
   await audit(page);
   await page.setViewportSize({ width: 1366, height: 768 });
   await audit(page);
+
+  // Real authenticated SSE + SQLite updates with isolated simulated shift
   const id = randomUUID();
   const budget = { requests: 0, tokens: 0, costMicros: 0 };
   const store = new ShiftStore();
   try {
     store.acquire();
-    const state = store.open({ action: 'start', id, policy: { ...foundation, mode: 'once', pollMs: 30000,
-      runtimeMs: 300000, maxPolls: 1, maxTasks: 1, concurrency: 1, maxAttempts: 1, maxFailures: 2, budget } }, budget);
+    const state = store.open({
+      action: 'start', id, policy: {
+        ...foundation, mode: 'once', pollMs: 30000,
+        runtimeMs: 300000, maxPolls: 1, maxTasks: 1, concurrency: 1, maxAttempts: 1, maxFailures: 2, budget,
+      },
+    }, budget);
     const connected = page.waitForResponse(r => r.url() === `${origin}/shifts/${id}/stream`);
     await Promise.all([connected, button('Refresh records').click()]);
-    await button('Shift monitor').click();
-    await page.getByText('SIMULATED · not live evidence').waitFor();
+    await page.getByRole('navigation').getByRole('button', { name: 'Tonight', exact: true }).click();
+    await page.getByText('SIMULATED · not live').waitFor();
     state.polls++;
     store.record(state, 'poll');
     const key = 'never-export-this-key';
     state.jobs.push({ key, taskId: identify(key), attempts: 0, state: 'queued' });
     store.record(state, 'queued', undefined, undefined, { eligible: 1, skipped: 0 });
-    await page.getByText(/coordinator \/ queued · 1 pending/).waitFor();
+    await page.getByText('1 admitted', { exact: true }).waitFor();
     await audit(page);
-    await button('Mission Control').click();
-    await page.getByText('SIMULATED · not live evidence').waitFor();
-    for (const [width, height] of [[1366,768], [360,800]] as const) {
+    for (const [width, height] of [[1366, 768], [390, 844]] as const) {
       await page.setViewportSize({ width, height });
+      await page.screenshot({ path: join(captureDirectory, `simulated-${width}.png`), fullPage: true });
       await audit(page);
-      if (process.env['NIGHTGUARD_CAPTURE'] === 'after') {
-        await page.screenshot({ path: join(home, 'docs/evidence/observatory', `simulated-shift-${width}.png`), animations: 'disabled', fullPage: true });
-      }
     }
     await page.setViewportSize({ width: 1366, height: 768 });
-    await button('Inspect shift').click();
+
     state.status = 'paused';
     store.record(state, 'paused');
-    await page.getByText('once · paused').waitFor();
+    await page.locator('.tonight-right .panel-cap').getByText('paused', { exact: true }).waitFor();
     const resumed = store.open({ action: 'resume', id }, budget);
     resumed.status = 'deadline';
     store.record(resumed, 'deadline');
     await button('Refresh records').click();
-    await page.getByText('once · deadline').waitFor();
-    await button('Morning reports').click();
+    await page.getByRole('navigation').getByRole('button', { name: 'Morning', exact: true }).click();
+    await page.getByText('Good morning.').waitFor();
+    await button('Judge mode').click();
+    const stats = await page.locator('.judge-stats').innerText();
+    expect(stats.toLowerCase()).toContain('accumulated runtime');
+    expect(stats.toLowerCase()).not.toContain('continuous');
+    await page.keyboard.press('Escape');
     const [file] = await Promise.all([page.waitForEvent('download'), button('Report JSON').click()]);
     const json = readFileSync(await file.path(), 'utf8');
     expect(json).not.toContain(key);
     expect(JSON.parse(json)).toEqual(morning(snapshot(id, 'simulated')));
+
     await page.setViewportSize({ width: 360, height: 800 });
     await audit(page);
     const navigation = button('Navigation');
     await navigation.press('Enter');
-    await button('Crash recovery').focus();
+    await page.getByRole('navigation').getByRole('button', { name: 'Proof', exact: true }).focus();
     await page.keyboard.press('Escape');
     expect(await navigation.getAttribute('aria-expanded')).toBe('false');
     expect(await navigation.evaluate(node => node === document.activeElement)).toBe(true);
+    await page.getByLabel('Shift or historical archive').selectOption('');
     await navigation.click();
-    await button('Crash recovery').click();
-    await page.getByText(/1 planned resumes/).waitFor();
-    await audit(page);
-    await page.getByRole('combobox').selectOption({ label: 'Historical archive' });
-    await button('Navigation').click();
-    await button('Mission Control').click();
+    await page.getByRole('navigation').getByRole('button', { name: 'Tonight', exact: true }).click();
     await audit(page);
     await button('Lock console').click();
     await input.waitFor();
@@ -188,11 +213,14 @@ it('serves the built console with real authenticated SSE, isolated pause/resume,
     initialize();
     const api = createApi({ read, control: randomBytes(32).toString('hex') }, 'simulated', true);
     try {
-      await api.listen({ host: '127.0.0.1', port: 4316 });
-      const browser = await chromium.launch({ channel: 'chrome', chromiumSandbox: true, headless: true });
+      // Preserve the production Host/Origin contract while isolating the test
+      // socket from any operator service already listening on port 4316.
+      const address = await api.listen({ host: '127.0.0.1', port: 0 });
+      const browser = await chromium.launch({ channel: 'chrome', chromiumSandbox: true, headless: true,
+        args: [`--host-resolver-rules=MAP 127.0.0.1:4316 ${new URL(address).host}`] });
       try {
         const page = await browser.newPage({ viewport: { width: 1366, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
-        await exercise(page, read, home);
+        await exercise(page, read, join(home, 'runs'));
       } finally { await browser.close(); }
     } finally { await api.close(); }
   } finally { process.chdir(home); rmSync(temp, { recursive: true, force: true }); }

@@ -8,9 +8,15 @@ Scope: `apps/dashboard`, `packages/shared/src/phase6/api.ts`, read-only Phase 7 
 
 Use the isolated feature checkout, Node ≥22.18 and pnpm 9.15.9. On this Windows host: `$env:Path="$env:APPDATA\npm;$env:Path"`. On a fresh checkout run `pnpm.cmd install --frozen-lockfile`, then `pnpm.cmd check`. Use the [Phase 6 private stdin protocol](PHASE_6.md#local-use) with `node scripts/phase6.mjs serve`. From the same machine open **http://127.0.0.1:4316/** (literal IPv4 and port required). No Vite development server, public binding, cloud deployment, browser extension or paid service. Close with SIGINT/SIGTERM.
 
+For Dashboard v2 beside the `phase9-execution` checkout, use `node scripts/phase6.mjs serve-watch` with the same private stdin protocol instead of `serve`. This reads the original `../phase9-execution/runs/phase5/recovery.sqlite` in place for every request and stream, with no pause endpoint, automatic fallback or initialization. The dashboard assets and reviewed archive still come from v2. Keep the coordinator and subsequent shifts on that same canonical ledger. Refresh records and select the new shift when it starts. `serve` continues to use only the current checkout's ledger.
+
 Enter only the operator's **read** key in the masked field on the loopback page. Never use the control key in the browser. The form has no named fields, clears on submit and uses memory, not local/session storage, URLs or cookies. Lock, reload or leave to discard access. Session keys and downloaded JSON/JSONL are private. Use a trusted local browser with no untrusted extensions. No dashboard button can create grants, resume, pause, repair, publish, change policies or merge. Existing non-browser control authorization remains separate.
 
-## Reading the console
+## Singularity dashboard
+
+See the [PowerShell launch example](../README.md#open-singularity). **Tonight** shows the selected record; inspect orbital points by hover, keyboard or click. Replay moves through recorded evidence, not a running worker. **Morning** summarizes the selected shift. **Proof** keeps the controlled handoff and recovery demonstrations separate. Judge mode guides inspection; it cannot certify human non-intervention. A fresh clone does not contain the operator's private ledger. Use the [sanitized watch report](evidence/nightguard-2026-12-21-097ea73f-morning.md) to verify the overnight claim independently.
+
+## Reading the original Phase 7 console (historical)
 
 - Mission Control opens the newest instrumented shift if available. Use the selector for historical evidence or one of the most recent shifts. Refresh rechecks storage and reopens the selection. Missing storage is **not** an empty queue. Do not initialize over an existing ledger. A new ledger requires the separate [operator procedure](PHASE_5.md); no worker or database initialization occurs on dashboard startup.
 - Shift monitor plots actual pending depth by event order (up to 60 latest events, not evenly spaced time). Scrub using arrow keys. Expand receipts for exact UTC, attempt, duration, fence, correlation and task/run IDs. Observed elapsed time comes from persisted events and valid heartbeats, not a browser clock. Healthy worker + active live record + connection is required for the live badge. Stale and disconnected observations are not qualification time.

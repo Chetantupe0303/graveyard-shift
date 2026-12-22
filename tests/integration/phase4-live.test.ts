@@ -72,7 +72,8 @@ beforeEach(() => {
     if (command === 'config') return 'core.repositoryformatversion';
     if (command === 'rev-parse' && args.includes('--git-path')) return join(dir, 'hooks', 'pre-push');
     if (command === 'cat-file') return `tree ${sha}\nparent ${input.sha}\n\nmessage`;
-    if (command === '-c') command = args[1]!;
+    if (args.includes('hook')) return 'command\tnightguard';
+    if (command === '-c') command = args.includes('push') ? 'push' : args[1]!;
     if (command === 'ls-remote') return `${demo.base}\trefs/heads/main\n${mock.remote}\trefs/heads/${recoveryBranch}\n${mock.remote}\trefs/pull/7/head`;
     if (command === 'commit') mock.head = sha;
     if (command === 'push') mock.remote = sha;
@@ -113,8 +114,10 @@ it('adopts both live-mode effects without redispatch or claiming hosted verifica
   expect(mock.verify).toHaveBeenCalledOnce();
   expect(mock.run).toHaveBeenCalledTimes(2);
   expect(mock.git.mock.calls.filter(args => args.includes('push'))).toEqual([
-    [expect.any(String), '-c', 'http.followRedirects=false', 'push', '--no-follow-tags', '--recurse-submodules=no',
-      `--force-with-lease=refs/heads/${recoveryBranch}:${input.sha}`, 'https://github.com/Chetantupe0303/nightguard-demo.git',
+    [expect.any(String), '-c', 'http.followRedirects=false', '-c', 'hook.nightguard.event=pre-push',
+      '-c', expect.stringMatching(/^hook\.nightguard\.command=check_seed/),
+      '-c', `nightguard.expected=${sha} refs/heads/${recoveryBranch} ${input.sha}`,
+      'push', '--no-follow-tags', '--recurse-submodules=no', 'https://github.com/Chetantupe0303/nightguard-demo.git',
       `${sha}:refs/heads/${recoveryBranch}`],
   ]);
   expect(interrupt.mock.calls).toEqual([['repair'], ['push']]);
@@ -139,14 +142,20 @@ it('requires the exact seed even if the branch was deleted or rewound after insp
   const base = git('commit-tree', tree, '-m', 'base');
   const seed = git('commit-tree', tree, '-p', base, '-m', 'seed');
   const child = git('commit-tree', tree, '-p', seed, '-m', 'child');
-  const options = push.slice(1, -2).map(arg => arg.replace(input.sha, seed));
+  const options = push.slice(1, -2).map(arg => arg.replace(input.sha, seed).replace(sha, child));
+  expect(options.some(arg => arg.includes('--force'))).toBe(false);
+  expect(git(...options.slice(0, -3), 'hook', 'list', '--show-scope', 'pre-push')).toBe('command\tnightguard');
   const publish = () => git(...options, '.', `${child}:${ref}`);
-  expect(publish).toThrow(/stale info/);
+  expect(publish).toThrow(/unexpected remote seed or update/);
   expect(git('for-each-ref', ref)).toBe('');
   git('update-ref', ref, base);
-  expect(publish).toThrow(/stale info/);
+  expect(publish).toThrow(/unexpected remote seed or update/);
   expect(git('rev-parse', ref)).toBe(base);
   git('update-ref', ref, seed, base);
+  const other = git('commit-tree', tree, '-p', seed, '-m', 'other');
+  expect(() => git(...options, '.', `${other}:${ref}`)).toThrow(/unexpected remote seed or update/);
+  expect(() => git(...options, '.', `${child}:${ref}`, `${child}:refs/heads/extra`)).toThrow(/unexpected remote seed or update/);
+  expect(git('rev-parse', ref)).toBe(seed);
   publish();
   expect(git('rev-parse', ref)).toBe(child);
 }, 30000);
@@ -188,17 +197,18 @@ it('refuses unbound operations, ambiguous retries, and missing, duplicate or cha
 });
 
 it.each(['url.other.pushInsteadOf', 'url.other.insteadOf', 'remote.origin.pushurl', 'push.followTags',
-  'core.hooksPath', 'http.extraHeader', 'remote.origin.mirror'])('rejects ambient transport override %s before Git reads', async key => {
+  'core.hooksPath', 'hook.other.event', 'nightguard.expected', 'http.extraHeader', 'remote.origin.mirror'])('rejects ambient transport override %s before Git reads', async key => {
   mock.git.mockReturnValueOnce(`core.bare\n${key}`);
   await expect(effects('reconcile').inspect(task, signal)).rejects.toThrow('conflict');
   expect(mock.git.mock.calls.some(args => args.includes('ls-remote'))).toBe(false);
 });
 
-it.each(['push.followtags', 'wrong parent', 'merge'])('rejects %s at the worktree immediately before publishing', async drift => {
+it.each(['push.followtags', 'wrong parent', 'merge', 'guard absent'])('rejects %s at the worktree immediately before publishing', async drift => {
   await recover(dir, effects('repair'));
   const git = mock.git.getMockImplementation()!;
   mock.git.mockImplementation((...args: string[]) => {
     if (args[0] !== '.' && args[1] === 'config' && drift === 'push.followtags') return drift;
+    if (args.includes('hook') && drift === 'guard absent') return '';
     if (args[1] === 'cat-file') return drift === 'merge' ? `parent ${input.sha}\nparent ${sha}` : `parent ${sha}`;
     return git(...args) as string;
   });

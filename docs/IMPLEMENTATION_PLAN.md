@@ -1,6 +1,6 @@
 # NightGuard AI implementation plan
 
-`MASTER_PROMPT.md` governs the product. Phase 2 is conditional on successful Phase 1 verification. Each publication requires separate approval. This is a modular TypeScript monolith; create workspaces when they have real responsibilities rather than adding empty agents, endpoints or UI. No overnight execution is available at this stage.
+`MASTER_PROMPT.md` governs the product. The foundation was accepted at `84ab198` on December 17, 2026. The [Phase 2 handover](PHASE_2_HANDOVER.md) preserves that point in time. The modular TypeScript application and the [Dec 21–22 watch](evidence/nightguard-2026-12-21-097ea73f-morning.md) came later. See [architecture](ARCHITECTURE.md) and [release gates](HACKATHON_COMPLIANCE.md). Each commit and publication requires separate approval.
 
 ## Phase 0 — establish facts and boundaries
 
@@ -24,7 +24,7 @@ Local observations (17 December 2026):
 - [52](https://github.com/future-agi/omega/blob/v1.0.1/examples/cookbook/52-supervise-cli-subagents/index.mjs): inspect `@future-agi/omega-core/subagents`, constrain child environment, reconcile stale deliveries. [53](https://github.com/future-agi/omega/blob/v1.0.1/examples/cookbook/53-delegated-worker-admission/index.mjs): distinguish admission, checks and review; do not adopt automatic merging.
 - [54](https://github.com/future-agi/omega/blob/v1.0.1/examples/cookbook/54-ci-release-gate/index.mjs): exercise negative gates as well as successful promotion. Omega gates do not replace Sonar.
 
-[Cloud plans](https://docs.sonarsource.com/sonarqube-cloud/administering-sonarcloud/managing-subscription/subscription-plans), [branch analysis](https://docs.sonarsource.com/sonarqube-cloud/analyzing-source-code/branch-analysis/branch-analysis) and [PR analysis](https://docs.sonarsource.com/sonarqube-cloud/analyzing-source-code/pull-request-analysis): The owner confirmed the Free plan. Use a feature branch and a draft PR targeting `main`, not standalone feature-branch analysis. Verify actual pre-merge PR analysis support with an approved draft, not an assumption about the plan. If no matching pre-merge result is available, leave the PR blocked. No paid upgrade, main-only fallback or bypass.
+[Cloud plans](https://docs.sonarsource.com/sonarqube-cloud/administering-sonarcloud/managing-subscription/subscription-plans), [branch analysis](https://docs.sonarsource.com/sonarqube-cloud/analyzing-source-code/branch-analysis/branch-analysis) and [PR analysis](https://docs.sonarsource.com/sonarqube-cloud/analyzing-source-code/pull-request-analysis): The owner confirmed the Free plan. Use a feature branch and a draft PR targeting `main`, not standalone feature-branch analysis. [PR #1](https://github.com/Chetantupe0303/graveyard-shift/pull/1) demonstrated pre-merge analysis for this project. Confirm support separately for any other target. If no matching pre-merge result is available, leave the PR blocked. No paid upgrade, main-only fallback or bypass.
 
 ## Phase 1 — reproducible foundation
 
@@ -32,12 +32,21 @@ Local observations (17 December 2026):
 - `.github/workflows/ci.yml` and `sonar-project.properties`: [GitHub Actions analysis](https://docs.sonarsource.com/sonarqube-cloud/analyzing-source-code/ci-based-analysis/github-actions-for-sonarcloud), read-only checkout, frozen install, typecheck, lint, coverage, build and required quality gate. Never execute a fork with a privileged token.
 - Acceptance: ignored private files and trackable template, reproducible frozen install, `pnpm.cmd check`, LCOV and loadable production output, checked workflow syntax. Remote acceptance separately requires observed Actions success, a matching green main gate and enforced branch rules. See README for operator steps.
 
-### Acceptance record — 17 December 2026
+### Phase 1 acceptance checklist — 17 December 2026
+
+Accepted for the CI foundation only. The [evidence register](evidence/README.md) records exact revisions and public evidence.
+
+- [x] Public repository, frozen dependencies, strict TypeScript workspace, non-secret template and sensitive-path exclusions. The initial review checked 18 ignore cases and 25 files.
+- [x] Type check, lint, unit and Omega package contract tests, LCOV, build and compiled configuration validation passed on the same tree as the merge, not a separate rerun.
+- [x] PR #1 passed both Actions jobs and Sonar's own check at `724c3b0`. The clean pre-documentation checkout, tracking ref and public main matched `84ab1985dc0027eb4093b7570fbb49863b00c1a1` with zero divergence.
+- [x] [Post-merge CI #3](https://github.com/Chetantupe0303/graveyard-shift/actions/runs/50106759647) and [all three checks](https://api.github.com/repos/Chetantupe0303/graveyard-shift/commits/84ab1985dc0027eb4093b7570fbb49863b00c1a1/check-runs) passed. The required Sonar job fails if Foundation fails; Foundation is not independently required by name.
+
+### Verification scope
 
 - **Passed locally:** `pnpm.cmd install --frozen-lockfile --ignore-scripts` (two workspace projects); `pnpm.cmd check` (TypeScript 5.9.3, ESLint 10.17.0 with zero warnings allowed, Vitest 5.1.2, production build). After correcting two initial lint failures, 14 unit cases and one Omega export contract passed. V8 reported 100% lines, statements, functions and branches for the single shared source file only. LCOV contained 6/6 instrumented lines. The built validator accepted non-secret example identifiers, and declarations were present.
 - **Static checks only:** parsed workflow YAML and asserted triggers, read-only permission, job dependency and six immutable action references. Git status showed the blank template but not build, coverage or dependency output. No credential files were created.
 - **Remote build and main gate passed:** [CI #1](https://github.com/Chetantupe0303/graveyard-shift/actions/runs/50086598423) succeeded on rerun; the [SonarQube main dashboard](https://sonarcloud.io/dashboard?id=Chetantupe0303_graveyard-shift&branch=main) linked to revision `63de3722b53b6357f20545a5d6c394d6d24b78d2` with gate Passed. See [evidence](evidence/README.md) for the initial failure, remediation and warning.
-- **Enforcement pending:** GitHub showed only `SonarQube quality gate` required. Require `Foundation checks` as well or deploy the fail-closed dependency guard via a reviewed PR. A main result does not establish candidate analysis support. The owner requires pull requests but not a second human approval; independent automated verification remains mandatory.
+- **Open limitations:** The scanner skipped GPG verification. Verify trusted signing material separately. Owner-only protection settings remain owner-reported; no bypass test was attempted. Require strict PR protection, no workflow writes or bypass and independent exact-candidate checks even where no second human approval is enforced by GitHub.
 
 ## First real integration milestone — Phase 2, accepted 18 December 2026
 
@@ -51,7 +60,7 @@ After approval and passing prerequisites: authorize one JS/TS repository and ide
 
 [Phase 5 accepted for scheduling, budgets and security policy](evidence/phase-5.md), 18 December 2026. The [monitor](PHASE_5.md) plans by default; an independently preauthorized single-plan repair stops before publication. No live grant or qualifying shift was performed. Phase 9 remains the genuine runtime gate.
 
-[Phase 6 local reporting and observability](PHASE_6.md) met the local exit criteria. The [Phase 7 React/Vite console](PHASE_7.md) passed local acceptance on 19 December 2026 (323/323 tests, 99.00% workspace line coverage, managed Chrome desktop/tablet/mobile checks). It adds no unattended hours, live repair authorization, deployment or publication. [Phase 8 local testing and fixes](PHASE_8.md) were subsequently authorized. Local checks passed (329/329 plus Playwright and two disposable Compose rehearsals); current product CI/Sonar and live/remote acceptance remain outstanding. Phase 9 is not authorized.
+[Phase 6 local reporting and observability](PHASE_6.md) met the local exit criteria. The [Phase 7 React/Vite console](PHASE_7.md) passed local acceptance on 19 December 2026 (323/323 tests, 99.00% workspace line coverage, managed Chrome desktop/tablet/mobile checks). It adds no unattended hours, live repair authorization, deployment or publication. [Phase 8 local testing and fixes](PHASE_8.md) were subsequently authorized. Local checks passed (329/329 plus Playwright and two disposable Compose rehearsals); current product CI/Sonar and live/remote acceptance remain outstanding. This was the status on December 19. A separate one-window authorization later covered the [Phase 9 read-only watch](PHASE_9.md), not a new repair, rerun or publication.
 
 | Phase | Scope and exit evidence |
 | --- | --- |

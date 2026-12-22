@@ -68,7 +68,8 @@ async function baseline(emit: Event) {
 
 // Historical bindings remain readable for checkpoint inspection. Fresh admissions
 // use separate, fixed branches; neither a request nor a worker can specify a ref.
-export const supervisedBranch = 'demo/phase8-s7773';
+export const supervisedBranch = 'demo/phase8-s7773-v2';
+export const supervisedSeed = 'e654fdf2f80f4d9ffd2faa789300d57229980f64';
 export const recoveryBranch = 'demo/phase8-recovery-s7773';
 export const supervisedRef = (pr: number) => pr === 2 ? 'demo/phase3-s7773' : supervisedBranch;
 export const recoveryRef = (pr: number) => pr === 3 ? 'demo/phase4-s7773' : recoveryBranch;
@@ -76,9 +77,10 @@ const priorSeeds = new Set([
   '1262e69cd1d91eb08bed37e933631ddc290c3cf0',
   'fe6f65a66e6f9c6c083f03d13ed62eaa8ae6c29b',
   'd7753f7ceeb7484c2bca38e449be7bd7e0e1c2f0',
+  'e1e423725a50f33e903fb2df3fdb42ab83a033e7', // Excluded draft #4.
 ]);
 function requireFreshDraft(pr: number, sha: string) {
-  if (!Number.isSafeInteger(pr) || pr <= 3 || sha === demo.base || priorSeeds.has(sha)) throw new Error('fresh diagnostic draft required');
+  if (!Number.isSafeInteger(pr) || pr <= 4 || sha === demo.base || priorSeeds.has(sha)) throw new Error('fresh diagnostic draft required');
 }
 async function findSeed(pr: number, sha: string, emit: Event, beforeWorker = false,
   expectedBranch: typeof branch | typeof supervisedBranch | typeof recoveryBranch = branch) {
@@ -108,6 +110,7 @@ async function findSeed(pr: number, sha: string, emit: Event, beforeWorker = fal
 // Read-only admission used by the supervised Scout. Never trusts a caller-provided issue alone.
 export async function scoutDemo(seed: Seed) {
   requireFreshDraft(seed.pr, seed.sha);
+  if (seed.sha !== supervisedSeed) throw new Error('unexpected supervised seed');
   const quiet: Event = () => undefined;
   await baseline(quiet);
   if (await findSeed(seed.pr, seed.sha, quiet, true, supervisedBranch) !== seed.issue) return undefined;
@@ -116,6 +119,7 @@ export async function scoutDemo(seed: Seed) {
 
 export async function recoverySeed(pr: number, sha: string, emit: Event) {
   requireFreshDraft(pr, sha);
+  if (sha === supervisedSeed) throw new Error('separate recovery seed required');
   await baseline(emit);
   return identifier.parse(await findSeed(pr, sha, emit, true, recoveryBranch));
 }

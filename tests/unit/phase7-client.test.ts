@@ -1,7 +1,16 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { frames, monitor, type Connection } from '../../apps/dashboard/src/client.js';
+import { defaultShift, frames, monitor, type Connection } from '../../apps/dashboard/src/client.js';
 import { watch } from '../../apps/dashboard/src/contracts.js';
 import { sample } from '../fixtures/dashboard.js';
+
+it('prefers an active shift, otherwise the newest completed record in the authenticated journal', () => {
+  const old = { ...sample('blocked').journal.shifts[0]!, updatedUtc: '2026-01-01T01:00:20Z' };
+  const recent = { ...old, id: 'recent', scheduledUtc: '2026-12-01T00:00:00Z' };
+  const active = { ...old, id: 'active', status: 'active' as const };
+  expect(defaultShift({ journal: { mode: 'live', shifts: [old, recent, active] } })).toBe('active');
+  expect(defaultShift({ journal: { mode: 'live', shifts: [old, recent] } })).toBe('recent');
+  expect(defaultShift({})).toBe('');
+});
 
 const { value, id } = sample('active');
 const last = value.events.at(-1)!;

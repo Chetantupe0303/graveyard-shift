@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -6,20 +6,20 @@ import { monitor } from '../../packages/shared/src/phase5/monitor.js';
 import { foundation } from '../../packages/shared/src/phase5/policy.js';
 import { runShift } from '../../packages/shared/src/phase5/shift.js';
 import { initialize } from '../../packages/shared/src/phase5/store.js';
-import { approvePlan, inspectTask, start, verifyDelivery } from '../../packages/shared/src/phase3/workflow.js';
+import { approvePlan, inspectTask, retryFailedProbe, start, verifyDelivery } from '../../packages/shared/src/phase3/workflow.js';
 import { scope, type Request } from '../../packages/shared/src/phase3/contracts.js';
 import { demo, GitHubQuotaError, source, type Finding } from '../../packages/shared/src/phase2/sonar.js';
 import type { Event } from '../../packages/shared/src/phase2/worker.js';
 
 // The harness, agent processes, role code, workflow graph, journal and SQLite store are real.
 // Substitute only the external operation boundaries. No credential, hosted model, Git or network use.
-const io = vi.hoisted(() => ({ demo: vi.fn(), discover: vi.fn(), prepare: vi.fn(), assess: vi.fn(),
+const io = vi.hoisted(() => ({ demo: vi.fn(), discover: vi.fn(), prepare: vi.fn(), assess: vi.fn(), seed: vi.fn(),
   repair: vi.fn(), review: vi.fn(), commit: vi.fn(), verify: vi.fn(), current: vi.fn(), unused: vi.fn() }));
 vi.mock(import('../../packages/shared/src/phase2/demo.js'), async original => ({ ...await original(), scoutDemo: io.demo }));
 vi.mock(import('../../packages/shared/src/phase2/sonar.js'), async original => ({ ...await original(), discover: io.discover }));
 vi.mock(import('../../packages/shared/src/phase2/worker.js'), async original => ({ ...await original(), tirion: io.assess }));
 vi.mock(import('../../packages/shared/src/phase2/demo-local.js'), async original => ({ ...await original(),
-  prepareDemo: io.prepare, repairDemo: io.repair, reviewDemoWorktree: io.review, verifyDemoCommit: io.commit }));
+  inspectDemoSeed: io.seed, prepareDemo: io.prepare, repairDemo: io.repair, reviewDemoWorktree: io.review, verifyDemoCommit: io.commit }));
 vi.mock(import('../../packages/shared/src/phase2/local.js'), async original => ({ ...await original(),
   prepare: io.prepare, repair: io.repair, reviewWorktree: io.review, verifyCommit: io.commit }));
 vi.mock(import('../../packages/shared/src/phase2/github.js'), async original => ({ ...await original(), verifyBase: vi.fn(),
@@ -138,6 +138,94 @@ it('requires the exact pending run and a trusted approval before assessment; den
   await expect(approvePlan(selected, item.runId, authorize)).rejects.toThrow('no pending plan');
   expect(io.repair).toHaveBeenCalledOnce();
 }, 30000);
+
+const corrected = { ...selected, pr: 5, sha: 'e654fdf2f80f4d9ffd2faa789300d57229980f64' };
+async function failProbe(proposal = false) {
+  const { item: plan } = await start(corrected);
+  io.repair.mockImplementationOnce((_input: Request, emit: Event) => {
+    if (proposal) emit('tirion', { status: 'succeeded', exit: 0, durationMs: 1 });
+    emit('tirion', { status: 'failed', exit: 1, durationMs: 2 });
+    throw new Error('private-test');
+  });
+  const { item, omegaRunId, checkpointId } = await approvePlan(corrected, plan.runId, approve);
+  expect(item.state).toBe('FAILED');
+  return { runId: item.runId, taskId: item.taskId, omegaRunId, checkpointId };
+}
+
+it('links one supervised retry to the failed probe, reuses the checkout and stops at independent review', async () => {
+  const parent = await failProbe();
+  const authorize = vi.fn(approve);
+  const retry = await retryFailedProbe(corrected, parent, authorize);
+  const operation = { ...parent, action: 'retry_failed_probe', previousCalls: 2, maxRequests: 3, pr: 5,
+    parent: corrected.sha, base: demo.base, issue: corrected.issue, branch: scope(corrected).local };
+  expect(authorize).toHaveBeenCalledExactlyOnceWith(operation);
+  expect(JSON.parse(readFileSync(join('runs', `${parent.taskId}.probe-retry.attempt`), 'utf8'))).toEqual(operation);
+  expect(readFileSync(join('runs', `${parent.taskId}.attempt`), 'utf8')).toBe(parent.runId);
+  expect(retry.item).toMatchObject({ taskId: parent.taskId, runId: parent.runId, digest: receipt,
+    state: 'NEEDS_APPROVAL', reason: 'publication_required', attempts: 1 });
+  expect(retry.item.calls).toHaveLength(3);
+  expect(retry.omegaRunId).not.toBe(parent.omegaRunId);
+  expect((await inspectTask(corrected)).item).toEqual(retry.item);
+  await expect(retryFailedProbe(corrected, parent, authorize)).rejects.toThrow('history');
+  expect(io.prepare).toHaveBeenCalledOnce();
+  expect(io.seed).toHaveBeenCalledTimes(3);
+  expect(io.assess).toHaveBeenCalledTimes(2);
+  expect(io.repair).toHaveBeenCalledTimes(2);
+  expect(io.review).toHaveBeenCalledOnce();
+  expect(io.verify).not.toHaveBeenCalled();
+}, 30000);
+
+it('denies mismatched approvals, partial work, conflicting receipts and a spent retry before dispatch', async () => {
+  const parent = await failProbe();
+  const marker = (suffix: string) => join('runs', `${parent.taskId}.${suffix}`);
+  const retry = () => retryFailedProbe(corrected, parent, approve);
+  for (const field of Object.keys(parent)) {
+    await expect(retryFailedProbe(corrected, { ...parent, [field]: 'other' }, approve)).rejects.toThrow('identity');
+  }
+  await expect(retryFailedProbe(corrected, parent, () => false)).rejects.toThrow('not authorized');
+  io.seed.mockImplementationOnce(() => { throw new Error('dirty checkout'); });
+  await expect(retry()).rejects.toThrow('dirty checkout');
+  expect(existsSync(marker('probe-retry.attempt'))).toBe(false);
+  for (const suffix of ['sha256', 'initializer.sha256', 'recover.attempt', 'retry.attempt', 'probe-retry.attempt']) {
+    writeFileSync(marker(suffix), receipt);
+    await expect(retry()).rejects.toThrow(/conflicting|already reserved/);
+    rmSync(marker(suffix));
+  }
+  writeFileSync(marker('attempt'), 'unrelated');
+  await expect(retry()).rejects.toThrow('reservation mismatch');
+  expect(io.assess).toHaveBeenCalledOnce();
+  expect(io.repair).toHaveBeenCalledOnce();
+}, 30000);
+
+it('does not retry a proposal failure or consume another provider request', async () => {
+  const parent = await failProbe(true);
+  await expect(retryFailedProbe(corrected, parent, approve)).rejects.toThrow('not a failed probe');
+  expect(io.assess).toHaveBeenCalledOnce();
+});
+
+it('stops before another probe if the one-use reservation changes during assessment', async () => {
+  const parent = await failProbe();
+  io.assess.mockImplementationOnce((_cwd: string, _prompt: string, emit: Event) => {
+    emit('tirion', { status: 'succeeded', exit: 0, durationMs: 7 });
+    writeFileSync(join('runs', `${parent.taskId}.probe-retry.attempt`), 'different');
+    return Promise.resolve('LOW');
+  });
+  const retry = await retryFailedProbe(corrected, parent, approve);
+  expect(retry.item.calls).toHaveLength(1);
+  expect(retry.item.state).toBe('FAILED');
+  expect(io.review).not.toHaveBeenCalled();
+});
+
+it('consumes the exclusive retry but does not assess a changed remote finding', async () => {
+  const parent = await failProbe();
+  io.demo.mockResolvedValue(undefined);
+  const retry = await retryFailedProbe(corrected, parent, approve);
+  expect(retry.item.calls).toEqual([]);
+  expect(retry.item.state).toBe('BLOCKED');
+  await expect(retryFailedProbe(corrected, parent, approve)).rejects.toThrow('history');
+  expect(io.assess).toHaveBeenCalledOnce();
+  expect(io.repair).toHaveBeenCalledOnce();
+});
 
 it.each([selected, other])('does not reserve or invoke Tirion on an invalid $route checkout', async input => {
   io.prepare.mockImplementationOnce(() => { throw new Error('invalid checkout'); });

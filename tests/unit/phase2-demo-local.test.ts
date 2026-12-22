@@ -1,7 +1,7 @@
 import type * as fs from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { applyInitializer, example, location, prepareDemo, repairDemo, reviewCombined, reviewDemoWorktree, verifyDemoCommit } from '../../packages/shared/src/phase2/demo-local.js';
+import { applyInitializer, example, inspectDemoSeed, location, prepareDemo, repairDemo, reviewCombined, reviewDemoWorktree, verifyDemoCommit } from '../../packages/shared/src/phase2/demo-local.js';
 import { demo, source } from '../../packages/shared/src/phase2/sonar.js';
 
 const mock = vi.hoisted(() => ({ git: vi.fn(), run: vi.fn(), real: vi.fn(), read: vi.fn(), write: vi.fn(),
@@ -56,6 +56,9 @@ afterEach(() => { vi.resetAllMocks(); });
 
 it('isolates the seed, preserves CRLF, rechecks the exact commit and binds the reviewed receipt', async () => {
   const reserve = vi.fn();
+  inspectDemoSeed(seed);
+  expect(mock.write).not.toHaveBeenCalled();
+  expect(mock.git.mock.calls.some(args => args[1] === 'worktree')).toBe(false);
   prepareDemo(seed, reserve);
   expect(reserve).toHaveBeenCalledOnce();
   expect(reserve.mock.invocationCallOrder[0]).toBeLessThan(mock.git.mock.invocationCallOrder.at(-1)!);
@@ -81,6 +84,7 @@ it('isolates the seed, preserves CRLF, rechecks the exact commit and binds the r
 it.each([{ dirty: '?? other' }, { mode: 'mode change' }, { path: '.github/workflows/ci.yml' }, { head: 'main' },
   { parent: sha }, { seed: text(example) + 'other' }, { content: text(original) }])('denies seed tampering %#', async patch => {
   Object.assign(state, patch);
+  expect(() => inspectDemoSeed(seed)).toThrow();
   await expect(repair()).rejects.toThrow();
   expect(mock.reserve).not.toHaveBeenCalled();
   expect(mock.write).not.toHaveBeenCalled();

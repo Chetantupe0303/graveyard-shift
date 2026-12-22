@@ -4,9 +4,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 import Fastify, { type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Mode } from './events.js';
-import { Inactive, InvalidCursor, Missing, page, ready, recent, requestPause, snapshot } from './journal.js';
+import { Inactive, InvalidCursor, Missing, page, ready, recent, requestPause, snapshot, type JournalSource } from './journal.js';
 import { markdown, morning } from './report.js';
-import { archive } from '../phase7/archive.js';
+import { archive, operatorWindow } from '../phase7/archive.js';
 import { mountShell } from '../phase7/assets.js';
 
 const secret = z.string().regex(/^[A-Za-z0-9_-]{43,128}$/);
@@ -31,11 +31,11 @@ const jsonl = (events: ReturnType<typeof page>['events']) => events.map(event =>
 
 // Backend and consumer share the SQLite sequence, not a process-local offset.
 // Bounded connections reconnect with Last-Event-ID. Readable applies backpressure.
-async function* stream(id: string, mode: Mode, first: ReturnType<typeof page>, signal: AbortSignal) {
+async function* stream(id: string, mode: Mode, source: JournalSource, first: ReturnType<typeof page>, signal: AbortSignal) {
   let batch = first;
   try {
     for (let i = 0; i < 30 && !signal.aborted; i++) {
-      if (i) batch = page(id, batch.cursor, mode);
+      if (i) batch = page(id, batch.cursor, mode, source);
       for (const event of batch.events) {
         yield `id: ${event.seq}\nevent: shift\ndata: ${JSON.stringify(event)}\n\n`;
       }
@@ -52,7 +52,7 @@ async function* stream(id: string, mode: Mode, first: ReturnType<typeof page>, s
   }
 }
 
-export function createApi(credentials: unknown, mode: Mode = 'live', dashboard = false) {
+export function createApi(credentials: unknown, mode: Mode = 'live', dashboard = false, source: JournalSource = 'local') {
   const parsed = keys.safeParse(credentials);
   if (!parsed.success) throw new Error('two distinct API credentials required');
   const { read, control } = parsed.data;
@@ -85,33 +85,36 @@ export function createApi(credentials: unknown, mode: Mode = 'live', dashboard =
   if (dashboard) assets = mountShell(api);
   api.get('/archive', () => archive());
   api.get('/shifts/:id/watch', req => {
-    const data = snapshot(shiftId(req), mode);
+    const data = snapshot(shiftId(req), mode, source);
     const { policy, failures, due } = data.state;
-    return { report: morning(data), events: data.events, policy, failures, due };
+    const report = morning(data);
+    return { report, events: data.events, policy, failures, due, attestation: operatorWindow(report, data.events) };
   });
   api.get('/health', () => ({ status: 'up' }));
-  api.get('/ready', (_req, reply) => ready() ? { status: 'ready' } : reply.code(503).send({ error: 'unavailable' }));
-  api.get('/shifts', () => ({ mode, shifts: recent(mode) }));
-  api.get('/shifts/:id/report', req => morning(snapshot(shiftId(req), mode)));
+  api.get('/ready', (_req, reply) => ready(source) ? { status: 'ready' } : reply.code(503).send({ error: 'unavailable' }));
+  api.get('/shifts', () => ({ mode, shifts: recent(mode, source) }));
+  api.get('/shifts/:id/report', req => morning(snapshot(shiftId(req), mode, source)));
   api.get('/shifts/:id/report.md', (req, reply) => reply.type('text/markdown; charset=utf-8')
-    .send(markdown(morning(snapshot(shiftId(req), mode)))));
+    .send(markdown(morning(snapshot(shiftId(req), mode, source)))));
   api.get('/shifts/:id/metrics', req => {
-    const report = morning(snapshot(shiftId(req), mode));
+    const report = morning(snapshot(shiftId(req), mode, source));
     return { id: report.id, mode, status: report.status, runtimeMs: report.runtimeMs, ...report.metrics };
   });
   api.get('/shifts/:id/events.jsonl', (req, reply) => reply.type('application/x-ndjson')
-    .send(jsonl(snapshot(shiftId(req), mode).events)));
-  api.get('/shifts/:id/events', req => page(shiftId(req), cursor(req), mode));
-  api.post('/shifts/:id/pause', (req, reply) => reply.code(202).send(requestPause(shiftId(req), mode)));
+    .send(jsonl(snapshot(shiftId(req), mode, source).events)));
+  api.get('/shifts/:id/events', req => page(shiftId(req), cursor(req), mode, source));
+  if (source === 'local') {
+    api.post('/shifts/:id/pause', (req, reply) => reply.code(202).send(requestPause(shiftId(req), mode)));
+  }
   api.get('/shifts/:id/stream', (req, reply) => {
     if (streams.size >= 8) return reply.code(429).send({ error: 'stream limit' });
     const id = shiftId(req);
-    const first = page(id, cursor(req), mode);
+    const first = page(id, cursor(req), mode, source);
     const stop = new AbortController();
     streams.add(stop);
     reply.raw.once('close', () => { stop.abort(); streams.delete(stop); });
     return reply.type('text/event-stream; charset=utf-8').header('cache-control', 'no-store, no-transform')
-      .send(Readable.from(stream(id, mode, first, stop.signal), { objectMode: false }));
+      .send(Readable.from(stream(id, mode, source, first, stop.signal), { objectMode: false }));
   });
   return api;
 }

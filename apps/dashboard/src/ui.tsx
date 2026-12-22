@@ -1,18 +1,17 @@
 import { useState, type ReactNode } from 'react';
-import { Check, Copy } from 'lucide-react';
-import { ArrowRight, CircleAlert } from 'lucide-react';
+import { Check, Copy, CircleAlert } from 'lucide-react';
 
 export const human = (s: string) => s.replaceAll('_', ' ').toLowerCase();
 export const short = (s: string) => s.slice(0, 8);
-export const stamp = (s: string | null) => s ? s.slice(0, 19).replace('T', ' ') + ' UTC' : 'Not observed';
+export { stamp } from './clock.js';
 export function elapsed(ms: number) {
   return [ms / 3600000, ms / 60000 % 60, ms / 1000 % 60].map(n => String(Math.floor(n)).padStart(2, '0')).join(':');
 }
 export function Brand() {
-  return <div className="brand"><svg viewBox="0 0 38 40" width="34" aria-hidden="true">
-    <path fill="#56F2C4" d="M2 5 18 0l18 5v15L19 40 2 20Zm5 6v8l12 14 12-14v-8l-12 6Z" />
-    <path fill="#080D19" d="M7 6 19 9 31 6 19 13Z"/><circle fill="#56F2C4" cx="19" cy="22" r="4"/>
-  </svg>NightGuard <span>AI</span></div>;
+  return <div className="brand"><svg viewBox="0 0 38 40" width="28" aria-hidden="true">
+    <path fill="#63E9D0" d="M2 5 18 0l18 5v15L19 40 2 20Zm5 6v8l12 14 12-14v-8l-12 6Z" />
+    <path fill="#080C16" d="M7 6 19 9 31 6 19 13Z"/><circle fill="#D9FFF7" cx="19" cy="22" r="3.6"/>
+  </svg><span>NightGuard</span></div>;
 }
 // A decorative lunar engraving. Nothing in this illustration encodes telemetry.
 export function Horizon() {
@@ -52,10 +51,4 @@ export function Identifier({ value, label }: { value: string; label: string }) {
 }
 export function Facts({ rows }: { rows: [string, ReactNode][] }) {
   return <dl>{rows.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{typeof value === 'string' && /^[a-f0-9-]{36,64}$/.test(value) ? <Identifier label={key} value={value}/> : value ?? 'Unavailable'}</dd></div>)}</dl>;
-}
-export function Jump({ children, action }: { children: ReactNode; action: () => void }) {
-  return <button className="jump" onClick={action}>{children}<ArrowRight size={16}/></button>;
-}
-export function Stats({ rows }: { rows: [string, ReactNode][] }) {
-  return <dl className="stats">{rows.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value ?? '—'}</dd></div>)}</dl>;
 }

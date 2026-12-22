@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -64,6 +64,35 @@ it('distinguishes liveness, missing storage and readiness without exposing paths
   expect((await api.inject({ url: '/health' })).statusCode).toBe(401);
   expect((await api.inject({ url: '/health', headers: { authorization: `Bearer ${keys.control}` } })).statusCode).toBe(401);
   expect((await api.inject({ method: 'POST', url: `/shifts/${id}/pause`, headers })).statusCode).toBe(401);
+});
+
+it('reads only the explicitly selected execution ledger, including streams, without exposing controls', async () => {
+  mkdirSync('dashboard-v2');
+  mkdirSync('phase9-execution');
+  process.chdir('dashboard-v2');
+  initialize();
+  await runShift(command(), worker);
+  const localId = id;
+  await api.close();
+  api = createApi(keys, 'simulated', false, 'execution');
+  const headers = { authorization: `Bearer ${keys.read}` };
+  const ready = () => api.inject({ url: '/ready', headers });
+  expect((await ready()).statusCode).toBe(503);
+  expect(existsSync('../phase9-execution/runs')).toBe(false);
+  process.chdir('../phase9-execution');
+  initialize();
+  id = randomUUID();
+  await runShift(command(), worker);
+  const { events } = snapshot(id, 'simulated');
+  process.chdir('../dashboard-v2');
+  expect((await ready()).statusCode).toBe(200);
+  expect((await api.inject({ url: '/shifts', headers })).json()).toMatchObject({ shifts: [{ id }] });
+  expect((await api.inject({ url: `/shifts/${localId}/watch`, headers })).statusCode).toBe(404);
+  expect((await get('watch')).json()).toMatchObject({ report: { id }, events });
+  expect((await get('events')).json()).toMatchObject({ events });
+  expect((await get('stream')).body).toContain('event: end');
+  for (const route of ['report', 'report.md', 'metrics', 'events.jsonl']) expect((await get(route)).statusCode).toBe(200);
+  expect((await pause()).statusCode).toBe(404);
 });
 
 it('matches the committed timeline, JSONL, JSON, metrics, Markdown and resumable SSE', async () => {

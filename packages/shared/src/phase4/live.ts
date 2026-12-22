@@ -45,10 +45,31 @@ function evidence(file: string) {
 // operation. Inspect names only; never put configuration values in the journal.
 function checkTransport(cwd: string) {
   const keys = git(cwd, 'config', '--includes', '--name-only', '--list').split(/\r?\n/);
-  const unsafe = /^(?:url\..*\.(?:insteadof|pushinsteadof)|remote\..*\.(?:pushurl|push|mirror|receivepack)|core\.hookspath|push\.(?:followtags|recursesubmodules|pushoption)|http\.(?:.*\.)?(?:extraheader|sslverify|followredirects))$/i;
+  const unsafe = /^(?:hook\..*|nightguard\.expected|url\..*\.(?:insteadof|pushinsteadof)|remote\..*\.(?:pushurl|push|mirror|receivepack)|core\.hookspath|push\.(?:followtags|recursesubmodules|pushoption)|http\.(?:.*\.)?(?:extraheader|sslverify|followredirects))$/i;
   if (keys.some(key => unsafe.test(key)) || existsSync(git(cwd, 'rev-parse', '--path-format=absolute', '--git-path', 'hooks/pre-push'))) {
     throw new Stop('conflict');
   }
+}
+
+// Git supplies the actual advertised old OID to pre-push. Match exactly one
+// update before sending it; receive-pack then checks that same OID atomically.
+// Fixed hook text only: neither repository data nor the SHAs become shell code.
+const seedGuard = `check_seed() {
+  expected=$(git config --get nightguard.expected) || exit 1
+  if ! read -r local_ref candidate destination previous || read -r extra ||
+     test "$candidate $destination $previous" != "$expected"; then
+    echo 'unexpected remote seed or update' >&2
+    exit 1
+  fi
+}; check_seed`;
+
+function pushOptions(cwd: string, sha: string, seed: string) {
+  const options = ['-c', 'http.followRedirects=false', '-c', 'hook.nightguard.event=pre-push',
+    '-c', `hook.nightguard.command=${seedGuard}`, '-c', `nightguard.expected=${sha} ${branchRef} ${seed}`];
+  // Older Git silently ignores configured hooks. Require the additive guard,
+  // with no other hook, in command scope; never replace the repository hooks.
+  if (git(cwd, ...options, 'hook', 'list', '--show-scope', 'pre-push') !== 'command\tnightguard') throw new Stop('conflict');
+  return options;
 }
 
 async function published(seed: Seed) {
@@ -211,16 +232,16 @@ export function liveEffects(runId: string, taskId: string, permission: z.infer<t
             !== op.task.done.repair) throw new Stop('conflict');
         checkTransport(cwd);
         // Check the raw commit, not a possibly grafted history. Only the direct
-        // child is permitted. The exact lease makes deletion/rewind fail too.
+        // child is permitted. The pre-push guard also rejects deletion/rewind.
         const headers = git(cwd, 'cat-file', 'commit', sha).split('\n\n', 1)[0]!.split('\n');
         if (!isDeepStrictEqual(headers.filter(line => line.startsWith('parent ')), [`parent ${seed.sha}`])) {
           throw new Stop('conflict');
         }
+        const options = pushOptions(cwd, sha, seed.sha);
         op.assertOwnership();
         // Lost transport acknowledgement is not evidence that the write failed.
         try {
-          git(cwd, '-c', 'http.followRedirects=false', 'push', '--no-follow-tags', '--recurse-submodules=no',
-            `--force-with-lease=${branchRef}:${seed.sha}`, remote, `${sha}:${branchRef}`);
+          git(cwd, ...options, 'push', '--no-follow-tags', '--recurse-submodules=no', remote, `${sha}:${branchRef}`);
         }
         catch { throw new Stop('network'); }
         interrupt('push');

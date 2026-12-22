@@ -11,6 +11,6 @@
   },
   "dependencies": {
     "fastify": "5.12.10",
-    "zod": "4.3.6"
+    "zod": "4.6.6"
   }
 }

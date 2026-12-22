@@ -6,6 +6,7 @@ import { createWorkflowCheckpointer, defineTool, defineWorkflow, OmegaApp, Sqlit
 import { defineHarness } from '@future-agi/omega-sdk';
 import { z } from 'zod';
 import { coordinatorWorkspace } from '../phase2/flow.js';
+import { reserveProbeRetry, type ProbeApproval, type ProbeParent } from './probe-retry.js';
 import { activity, activitySink } from '../phase6/events.js';
 import type { RepairGuard } from '../phase2/worker.js';
 import { GitHubQuotaError } from '../phase2/sonar.js';
@@ -23,7 +24,7 @@ function advance(item: Frame, ctx: Context, state: Stage, patch: Partial<Frame> 
   return { ...item, ...patch, state, history: [...item.history, stamp(ctx, state)] };
 }
 
-function localSteps(options: Options, guard?: RepairGuard): Step[] {
+function localSteps(options: Options, guard?: RepairGuard, checkRetry?: (item: Frame) => void): Step[] {
   return [
     { name: 'discover', role: 'scout', from: 'DISCOVERED', async run(item, ctx) {
       const row = await scout(item.request);
@@ -40,7 +41,7 @@ function localSteps(options: Options, guard?: RepairGuard): Step[] {
       return advance(item, ctx, 'PLANNED');
     } },
     { name: 'assess', role: 'risk', from: 'PLANNED', async run(item, ctx) {
-      const verdict = await assess(item, events(item), ctx.signal, guard);
+      const verdict = await assess(item, events(item), ctx.signal, guard, checkRetry);
       if (verdict === 'DENY') return advance(item, ctx, 'REJECTED', { reason: 'policy' });
       if (verdict !== 'LOW' || item.calls.length !== 1 || item.calls[0]?.status !== 'succeeded' || item.calls[0].exit !== 0) {
         return advance(item, ctx, 'NEEDS_APPROVAL', { reason: 'risk_review' });
@@ -48,7 +49,7 @@ function localSteps(options: Options, guard?: RepairGuard): Step[] {
       return advance(item, ctx, 'REPAIRING', { attempts: 1 });
     } },
     { name: 'repair', role: 'tirion', from: 'REPAIRING', async run(item, ctx) {
-      await runRepair(item, events(item), ctx.signal, guard);
+      await runRepair(item, events(item), ctx.signal, guard, checkRetry);
       return advance(item, ctx, 'REPAIRED');
     } },
     { name: 'review', role: 'verifier', from: 'REPAIRED', async run(item, ctx) {
@@ -214,6 +215,24 @@ export async function approvePlan(input: Request, runId: string, approve: Approv
   const store = await open(selected, false);
   try {
     return await execute(store, initial, localSteps({ approve }, bound?.guard).slice(2), bound ? { signal: bound.signal } : {});
+  } finally { store.close(); }
+}
+
+// Fork only the original pending plan, never transition FAILED back to active.
+// Keep the failed workflow, its two calls and original reservation unchanged.
+export async function retryFailedProbe(input: Request, parent: ProbeParent, approve: ProbeApproval) {
+  const selected = request.parse(input);
+  const saved = await inspectTask(selected);
+  const store = await open(selected, false);
+  try {
+    const [latest, intake, extra] = await store.listByThread(saved.item.taskId, { limit: 3 });
+    if (latest?.id !== saved.omegaRunId || intake?.status !== 'succeeded' || extra) throw new Error('unexpected retry history');
+    const pending = validate(intake.run.output, selected);
+    const checkRetry = reserveProbeRetry(pending, saved, parent, approve);
+    const initial = advance(pending, { worker: 'intake', role: 'risk', signal: new AbortController().signal }, 'TRIAGED');
+    delete initial.reason;
+    const steps = localSteps({ approve: op => op.runId === pending.runId && op.taskId === pending.taskId }, undefined, checkRetry);
+    return await execute(store, initial, steps.slice(2), {});
   } finally { store.close(); }
 }
 

@@ -57,6 +57,13 @@ function inspect(seed: Seed, expected: string, head: string, dirty: boolean) {
   return file;
 }
 
+// Reconcile an existing reservation without creating, cleaning or resetting a worktree.
+export function inspectDemoSeed(seed: Seed) {
+  const { cwd } = location(seed);
+  if (realpathSync(cwd) !== cwd) throw new Error('unsafe demo checkout');
+  inspect(seed, seedSource(seed), seed.sha, false);
+}
+
 function testDemo(cwd: string) {
   run(cwd, process.execPath, ['--test', '--experimental-test-coverage', '--test-coverage-lines=90',
     '--test-coverage-functions=90', '--test-coverage-branches=90', 'tests/order-total.test.mjs'], 60000);

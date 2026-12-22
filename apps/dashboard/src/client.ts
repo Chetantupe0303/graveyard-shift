@@ -15,6 +15,11 @@ async function get<T>(schema: z.ZodType<T>, path: string, token: string, signal:
   return schema.parse(await response.json());
 }
 export type Index = { archive?: Archive; journal?: z.infer<typeof shifts> };
+export function defaultShift(index: Index) {
+  // A journal has a single provenance. Never search another source on failure.
+  const ordered = [...(index.journal?.shifts ?? [])].sort((a, b) => Date.parse(b.scheduledUtc) - Date.parse(a.scheduledUtc));
+  return (ordered.find(s => s.status === 'active') ?? ordered.find(s => s.status !== 'paused') ?? ordered[0])?.id ?? '';
+}
 export async function connect(token: string, signal: AbortSignal): Promise<Index> {
   await get(z.strictObject({ status: z.literal('up') }), '/health', token, signal);
   const [history, journal] = await Promise.allSettled([get(archive, '/archive', token, signal),
@@ -61,16 +66,24 @@ export function monitor(token: string, id: string, mode: Watch['report']['mode']
   let cursor = 0;
   let failures = 0;
   let refreshed = 0;
-  async function refresh(minimum: number) {
-    const value = await get(watch, `${path}/watch`, token, signal);
-    const last = value.events.at(-1)!.seq;
-    if (value.report.id !== id || value.report.mode !== mode || last < minimum) throw new Error('snapshot mismatch');
-    signal.throwIfAborted();
-    cursor = last;
-    refreshed = Date.now();
-    const active = value.report.status === 'active';
-    update(active ? 'Connected' : 'Recorded', value);
-    return active;
+  let inFlight: Promise<boolean> | null = null;
+  function refresh(minimum: number): Promise<boolean> {
+    if (inFlight) return inFlight;
+    const task = (async () => {
+      const value = await get(watch, `${path}/watch`, token, signal);
+      const last = value.events.at(-1)!.seq;
+      if (value.report.id !== id || value.report.mode !== mode || last < minimum) throw new Error('snapshot mismatch');
+      signal.throwIfAborted();
+      cursor = last;
+      refreshed = Date.now();
+      failures = 0;
+      const active = value.report.status === 'active';
+      update(active ? 'Connected' : 'Recorded', value);
+      return active;
+    })();
+    inFlight = task;
+    void task.catch(() => undefined).finally(() => { if (inFlight === task) inFlight = null; });
+    return task;
   }
   async function follow() {
     try {

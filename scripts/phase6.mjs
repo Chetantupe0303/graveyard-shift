@@ -20,8 +20,9 @@ try {
   if (process.cwd() !== resolve(import.meta.dirname, '..')) throw new Error('wrong root');
   const [command, id, ...extra] = process.argv.slice(2);
   if (extra.length) throw new Error('extra arguments');
-  if (command === 'serve' && !id) {
-    const api = createApi(await credentials(), 'live', true);
+  if ((command === 'serve' || command === 'serve-watch') && id === undefined) {
+    const source = command === 'serve-watch' ? 'execution' : 'local';
+    const api = createApi(await credentials(), 'live', true, source);
     const stop = () => { void api.close(); };
     process.once('SIGINT', stop);
     process.once('SIGTERM', stop);
